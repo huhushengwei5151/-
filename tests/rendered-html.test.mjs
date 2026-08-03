@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 test("contains the complete care platform product shell", async () => {
-  const [page, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, aiApi] = await Promise.all([
+  const [page, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, aiApi, adapters, commands, runtime] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/Dashboard.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
@@ -12,6 +12,9 @@ test("contains the complete care platform product shell", async () => {
     readFile(new URL("../app/api/devices/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/v1/telemetry/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/ai/care-analysis/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../lib/protocol-adapters.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/v2/commands/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/runtime.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /<Dashboard\s*\/>/);
   assert.match(dashboard, /3位长者需要重点复核/);
@@ -35,6 +38,16 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /AI_WEB_ACCESS_KEY/);
   assert.match(aiApi, /\/chat\/completions/);
   assert.match(aiApi, /不得进行疾病诊断/);
+  assert.match(dashboard, /第二阶段 · 标准事件总线/);
+  assert.match(dashboard, /第三阶段 · 设备控制闭环/);
+  assert.match(adapters, /parseTcp24/);
+  assert.match(adapters, /crc16/);
+  assert.match(adapters, /parseMqtt/);
+  assert.match(adapters, /parseProtobuf4g/);
+  assert.match(commands, /设备能力清单不支持该命令/);
+  assert.match(runtime, /CREATE TABLE IF NOT EXISTS standard_events/);
+  assert.match(runtime, /CREATE TABLE IF NOT EXISTS device_commands/);
+  assert.match(runtime, /CREATE TABLE IF NOT EXISTS command_attempts/);
   assert.match(layout, /安澜智慧看护中台/);
   assert.doesNotMatch(`${page}${dashboard}${layout}${packageJson}`, /codex-preview|Building your site|react-loading-skeleton/);
 });

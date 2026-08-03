@@ -31,6 +31,39 @@ export const devices = sqliteTable("devices", {
   index("idx_devices_person_id").on(table.personId),
 ]);
 
+export const deviceProfiles = sqliteTable("device_profiles", {
+  deviceId: text("device_id").primaryKey(), firmwareVersion: text("firmware_version").notNull().default("unknown"),
+  protocolName: text("protocol_name").notNull().default("radar_http"), protocolVersion: text("protocol_version").notNull().default("1.0"),
+  capabilitiesJson: text("capabilities_json").notNull().default("[]"), updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const adapterMessages = sqliteTable("adapter_messages", {
+  id: integer("id").primaryKey({ autoIncrement: true }), adapter: text("adapter").notNull(),
+  sourceMessageId: text("source_message_id").notNull(), deviceId: text("device_id"), rawEncoding: text("raw_encoding").notNull(),
+  rawPayload: text("raw_payload").notNull(), normalizedJson: text("normalized_json"), status: text("status").notNull(),
+  failureReason: text("failure_reason"), receivedAt: text("received_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [uniqueIndex("uq_adapter_source_message").on(table.adapter, table.sourceMessageId), index("idx_adapter_status_received").on(table.status, table.receivedAt)]);
+
+export const standardEvents = sqliteTable("standard_events", {
+  eventId: text("event_id").primaryKey(), sourceMessageId: text("source_message_id").notNull(), adapter: text("adapter").notNull(),
+  deviceId: text("device_id").notNull(), eventType: text("event_type").notNull(), eventTime: integer("event_time").notNull(),
+  protocolVersion: text("protocol_version").notNull(), payloadJson: text("payload_json").notNull(),
+  orderStatus: text("order_status").notNull().default("normal"), receivedAt: text("received_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [uniqueIndex("uq_standard_device_source").on(table.deviceId, table.sourceMessageId), index("idx_standard_device_time").on(table.deviceId, table.eventTime)]);
+
+export const deviceCommands = sqliteTable("device_commands", {
+  commandId: text("command_id").primaryKey(), deviceId: text("device_id").notNull(), commandType: text("command_type").notNull(),
+  payloadJson: text("payload_json").notNull(), status: text("status").notNull().default("queued"), attempts: integer("attempts").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(3), ackTimeoutSeconds: integer("ack_timeout_seconds").notNull().default(30),
+  ackDeadline: integer("ack_deadline"), lastFailureReason: text("last_failure_reason"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`), updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [index("idx_commands_device_status").on(table.deviceId, table.status), index("idx_commands_status_deadline").on(table.status, table.ackDeadline)]);
+
+export const commandAttempts = sqliteTable("command_attempts", {
+  id: integer("id").primaryKey({ autoIncrement: true }), commandId: text("command_id").notNull(), attemptNo: integer("attempt_no").notNull(),
+  adapter: text("adapter").notNull(), status: text("status").notNull(), failureReason: text("failure_reason"), sentAt: integer("sent_at").notNull(), ackedAt: integer("acked_at"),
+}, (table) => [uniqueIndex("uq_command_attempt").on(table.commandId, table.attemptNo)]);
+
 export const telemetry = sqliteTable("telemetry", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   deviceId: text("device_id").notNull(),

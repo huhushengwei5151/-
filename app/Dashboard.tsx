@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { baselineAlerts, dailyBaseline, datasetTotals, devices, type Device } from "./baseline";
 
-type View = "overview" | "insights" | "devices" | "onboarding" | "alerts" | "ai" | "ingest" | "replay";
+type View = "overview" | "insights" | "devices" | "onboarding" | "alerts" | "ai" | "ingest" | "adapters" | "control" | "replay";
 type SavedResident = { resident_id: string; display_name: string; room_name: string; bed_name: string; care_level: string };
 type SavedDevice = { device_id: string; device_name: string; product_key: string; person_id: string | null; room_name: string | null; status: number; last_seen_at: number | null };
 
@@ -18,6 +18,8 @@ const primaryNav: { key: View; label: string; short: string }[] = [
 
 const supportNav: { key: View; label: string; short: string }[] = [
   { key: "ingest", label: "数据接入", short: "接入" },
+  { key: "adapters", label: "协议适配层", short: "适配" },
+  { key: "control", label: "设备控制", short: "控制" },
   { key: "replay", label: "回放验证", short: "回放" },
 ];
 
@@ -53,6 +55,10 @@ export default function Dashboard() {
   const [aiConfigured, setAiConfigured] = useState(false);
   const [aiModel, setAiModel] = useState("qwen-plus");
   const [aiResult, setAiResult] = useState("");
+  const [adapterCounters, setAdapterCounters] = useState<Array<{ adapter: string; status: string; count: number }>>([]);
+  const [commandCounts, setCommandCounts] = useState<Array<{ status: string; count: number }>>([]);
+  const [recentCommands, setRecentCommands] = useState<Array<{ command_id: string; device_id: string; command_type: string; status: string; attempts: number; max_attempts: number; last_failure_reason: string | null }>>([]);
+  const [deviceProfiles, setDeviceProfiles] = useState<Array<{ device_id: string; device_name: string; firmware_version: string; protocol_name: string; protocol_version: string; capabilities_json: string }>>([]);
 
   useEffect(() => {
     if (!replaying) return;
@@ -77,6 +83,16 @@ export default function Dashboard() {
       if (residentResult.code === 0) setSavedResidents(residentResult.data ?? []);
       if (deviceResult.code === 0) setSavedDevices(deviceResult.data ?? []);
     }).catch(() => setFormMessage("暂时无法读取已录入资料，请稍后重试。"));
+  }, [view]);
+
+  useEffect(() => {
+    if (view === "adapters") void fetch("/api/v2/adapters").then((response) => response.json()).then((result) => setAdapterCounters(result.data?.counters ?? [])).catch(() => setAdapterCounters([]));
+    if (view === "control") void Promise.all([
+      fetch("/api/v2/commands").then((response) => response.json()),
+      fetch("/api/v2/devices/capabilities").then((response) => response.json()),
+    ]).then(([commands, profiles]) => {
+      setCommandCounts(commands.data?.counts ?? []); setRecentCommands(commands.data?.recent ?? []); setDeviceProfiles(profiles.data ?? []);
+    }).catch(() => setFormMessage("暂时无法读取设备控制资料。"));
   }, [view]);
 
   useEffect(() => {
@@ -142,6 +158,30 @@ export default function Dashboard() {
     const result = await response.json();
     setSubmitting(false);
     setAiResult(result.code === 0 ? result.data.content : `暂时无法生成：${result.msg}`);
+  }
+
+  async function submitProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSubmitting(true); setFormMessage(""); const form = new FormData(event.currentTarget);
+    const response = await fetch("/api/v2/devices/capabilities", { method: "PUT", headers: { "content-type": "application/json", "x-admin-key": String(form.get("adminKey") ?? "") }, body: JSON.stringify({
+      deviceId: form.get("deviceId"), firmwareVersion: form.get("firmwareVersion"), protocolName: form.get("protocolName"), protocolVersion: form.get("protocolVersion"), capabilities: String(form.get("capabilities") ?? "").split(",").map((item) => item.trim()).filter(Boolean),
+    }) });
+    const result = await response.json(); setSubmitting(false); setFormMessage(result.code === 0 ? "设备版本与能力清单已保存。" : `保存失败：${result.msg}`);
+    if (result.code === 0) { const refreshed = await fetch("/api/v2/devices/capabilities").then((item) => item.json()); setDeviceProfiles(refreshed.data ?? []); }
+  }
+
+  async function submitCommand(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSubmitting(true); setFormMessage(""); const form = new FormData(event.currentTarget);
+    let payload: Record<string, unknown> = {};
+    try { payload = JSON.parse(String(form.get("payload") ?? "{}")) as Record<string, unknown>; } catch { setSubmitting(false); setFormMessage("命令参数必须是合法JSON。"); return; }
+    const response = await fetch("/api/v2/commands", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": String(form.get("adminKey") ?? "") }, body: JSON.stringify({ deviceId: form.get("deviceId"), commandType: form.get("commandType"), payload, maxAttempts: Number(form.get("maxAttempts")), ackTimeoutSeconds: Number(form.get("ackTimeoutSeconds")) }) });
+    const result = await response.json(); setSubmitting(false); setFormMessage(result.code === 0 ? `命令已进入队列：${result.data.commandId}` : `入队失败：${result.msg}`);
+    if (result.code === 0) { const refreshed = await fetch("/api/v2/commands").then((item) => item.json()); setCommandCounts(refreshed.data?.counts ?? []); setRecentCommands(refreshed.data?.recent ?? []); }
+  }
+
+  async function sweepCommands(adminKey: string) {
+    setSubmitting(true);
+    const response = await fetch("/api/v2/commands/sweep", { method: "POST", headers: { "x-admin-key": adminKey } });
+    const result = await response.json(); setSubmitting(false); setFormMessage(result.code === 0 ? `超时扫描完成：重试 ${result.data.retried} 条，终止 ${result.data.timedOut} 条。` : `扫描失败：${result.msg}`);
   }
 
   async function testDevice() {
@@ -452,6 +492,70 @@ export default function Dashboard() {
               </article>
               <div className="notice"><strong>睡眠数据边界</strong><p>接口已支持睡眠 overview、detail、bodyMotions 和 ambulations 结构，但数据中心尚未统一提供真实睡眠推送，因此当前仍标记为“接口就绪、真实数据待验证”。</p></div>
               <div className="validation-grid phase-validation"><Validation title="七类报文契约" text="统一信封和七类payload校验已实现。" status="通过" /><Validation title="安全与可靠性" text="逐设备HMAC、隔离区、幂等与补传标记已实现。" status="通过" /><Validation title="真实设备24小时" text="等待设备方提供真实设备和连续联调窗口。" status="等待" /></div>
+            </section>
+          )}
+
+          {view === "adapters" && (
+            <section className="adapters-page">
+              <div className="page-intro"><div><span className="section-kicker">第二阶段 · 标准事件总线</span><h2>多协议适配层</h2><p>四种上游协议分别解析和留存原始报文，统一转换为内部标准事件，再复用健康数据、告警与护理业务。</p></div><span className="api-badge"><Dot />标准事件 v1.0</span></div>
+              <div className="architecture-flow"><div><strong>真实设备 / 厂商云</strong><small>TCP · Cat.1 · MQTT · 4G</small></div><i>→</i><div><strong>协议适配与隔离</strong><small>鉴权 · 解码 · 校验 · 原文</small></div><i>→</i><div><strong>内部标准事件</strong><small>设备 · 类型 · 时间 · payload</small></div><i>→</i><div><strong>护理业务层</strong><small>档案 · 趋势 · 告警 · AI</small></div></div>
+              <div className="adapter-grid protocol-grid">
+                <Adapter name="TCP 2.4 独立网关" detail="$2.4帧、异或校验、键值payload；网关通过HTTPS转发" status="解析已实现" tone="ready" />
+                <Adapter name="NB-IoT / Cat.1" detail="AA55帧头、类型映射、设备号、毫秒时间、CRC16" status="解析已实现" tone="ready" />
+                <Adapter name="MQTT物模型桥" detail="/sys/{device}/thing/event/{type}/post 映射标准事件" status="桥接已实现" tone="ready" />
+                <Adapter name="4G Protobuf" detail="字段1–6解析，支持varint与length-delimited线型" status="解析已实现" tone="ready" />
+              </div>
+              <div className="ingest-grid technical-grid">
+                <article className="panel endpoint-panel"><span className="section-kicker">统一输入接口</span><h3>POST /api/v2/adapters/*</h3><p>四个写入口均使用 X-Adapter-Key；未知设备、校验失败和无法解析的报文进入可重放隔离记录。</p><div className="endpoint-rule"><span>TCP 2.4</span><code>/tcp24</code></div><div className="endpoint-rule"><span>NB-IoT / Cat.1</span><code>/cat1</code></div><div className="endpoint-rule"><span>MQTT物模型</span><code>/mqtt</code></div><div className="endpoint-rule"><span>4G Protobuf</span><code>/protobuf4g</code></div></article>
+                <article className="panel standard-event-card"><span className="section-kicker">内部标准事件</span><pre>{`{
+  "eventId": "uuid",
+  "sourceMessageId": "vendor-message-id",
+  "adapter": "tcp24 | cat1 | mqtt | protobuf4g",
+  "protocolVersion": "...",
+  "deviceId": "device-sn",
+  "eventType": "vital",
+  "eventTime": 1785684431000,
+  "payload": { "heartRate": 66, "breathRate": 17 }
+}`}</pre></article>
+              </div>
+              <article className="panel contract-panel"><div className="panel-head"><div><span className="section-kicker">运行统计</span><h3>适配器接收与隔离</h3></div><span className="coverage-range">真实报文接入后自动累计</span></div>{adapterCounters.length === 0 ? <div className="empty-state">适配器已就绪，尚无真实上游报文</div> : <div className="adapter-counter-list">{adapterCounters.map((item) => <div key={`${item.adapter}-${item.status}`}><strong>{item.adapter}</strong><span>{item.status}</span><b>{item.count}</b></div>)}</div>}</article>
+              <div className="notice"><strong>联调边界</strong><p>当前解析器按已固化的内部网关契约实现。设备方正式帧定义、Topic、`.proto` 文件和真实报文到达后，需要完成字段对照与黄金样例测试；协议不同只修改适配器，不改护理业务层。</p></div>
+              <div className="validation-grid phase-validation"><Validation title="四协议入口" text="独立路由、适配鉴权和原始报文留存已实现。" status="通过" /><Validation title="标准事件转换" text="设备、消息、事件类型、时间和payload统一入库。" status="通过" /><Validation title="真机黄金样例" text="等待厂商协议文件和每类真实报文。" status="等待" /></div>
+            </section>
+          )}
+
+          {view === "control" && (
+            <section className="control-page">
+              <div className="page-intro"><div><span className="section-kicker">第三阶段 · 设备控制闭环</span><h2>命令队列与设备能力</h2><p>命令只有在设备能力清单允许时才能入队；网关领取后等待ACK，超时自动重试，达到上限后保留失败原因。</p></div><span className="api-badge"><Dot />ACK状态机已启用</span></div>
+              <div className="command-state-flow"><span>queued<br/><small>等待下发</small></span><i>→</i><span>sent<br/><small>等待ACK</small></span><i>→</i><span className="success">acked<br/><small>执行成功</small></span><b>或</b><span className="warning">queued<br/><small>超时重试</small></span><i>→</i><span className="failed">timed_out / failed<br/><small>记录原因</small></span></div>
+              <div className="control-kpis">{["queued", "sent", "acked", "failed", "timed_out"].map((status) => <article key={status}><span>{status}</span><strong>{commandCounts.find((item) => item.status === status)?.count ?? 0}</strong></article>)}</div>
+              <div className="control-layout">
+                <form className="panel onboarding-form" onSubmit={submitProfile}>
+                  <div className="panel-head"><div><span className="section-kicker">先登记能力</span><h3>固件、协议与能力清单</h3></div></div>
+                  <div className="form-grid">
+                    <label className="form-wide"><span>管理员接入码 *</span><input name="adminKey" type="password" required autoComplete="off" /></label>
+                    <label><span>真实设备编号 *</span><input name="deviceId" required placeholder="已登记设备SN" /></label><label><span>固件版本</span><input name="firmwareVersion" placeholder="例如 2.4.7" /></label>
+                    <label><span>协议名称 *</span><select name="protocolName" defaultValue="tcp24"><option value="tcp24">TCP 2.4</option><option value="cat1">NB-IoT / Cat.1</option><option value="mqtt">MQTT物模型</option><option value="protobuf4g">4G Protobuf</option><option value="radar_http">雷达 HTTP</option></select></label>
+                    <label><span>协议版本 *</span><input name="protocolVersion" required defaultValue="1.0" /></label>
+                    <label className="form-wide"><span>可下发命令（英文逗号分隔）*</span><input name="capabilities" required defaultValue="reboot,set_interval,sync_time" /></label>
+                  </div><button className="primary-action" disabled={submitting}>保存设备能力</button>
+                </form>
+                <form className="panel onboarding-form" onSubmit={submitCommand}>
+                  <div className="panel-head"><div><span className="section-kicker">受控下发</span><h3>创建命令</h3></div></div>
+                  <div className="form-grid">
+                    <label className="form-wide"><span>管理员接入码 *</span><input name="adminKey" type="password" required autoComplete="off" /></label>
+                    <label><span>真实设备编号 *</span><input name="deviceId" required placeholder="能力已登记的设备" /></label><label><span>命令类型 *</span><input name="commandType" required defaultValue="sync_time" /></label>
+                    <label><span>最大尝试次数</span><input name="maxAttempts" type="number" min="1" max="5" defaultValue="3" /></label><label><span>ACK超时（秒）</span><input name="ackTimeoutSeconds" type="number" min="5" max="300" defaultValue="30" /></label>
+                    <label className="form-wide"><span>命令参数 JSON *</span><textarea name="payload" rows={4} required defaultValue={'{"timezone":"Asia/Shanghai"}'} /></label>
+                  </div><button className="primary-action" disabled={submitting}>加入命令队列</button>
+                </form>
+              </div>
+              {formMessage && <p className="form-message control-message" role="status">{formMessage}</p>}
+              <div className="control-layout detail-layout">
+                <article className="panel"><div className="panel-head"><div><span className="section-kicker">设备档案</span><h3>版本与能力</h3></div></div>{deviceProfiles.length === 0 ? <div className="empty-state">尚未登记设备能力</div> : <div className="profile-list">{deviceProfiles.slice(0, 10).map((profile) => <div key={profile.device_id}><span><strong>{profile.device_name}</strong><small>{profile.device_id}</small></span><span>{profile.protocol_name} · {profile.protocol_version}<small>固件 {profile.firmware_version}</small></span><code>{JSON.parse(profile.capabilities_json).join(" · ") || "无控制能力"}</code></div>)}</div>}</article>
+                <article className="panel"><div className="panel-head"><div><span className="section-kicker">下发记录</span><h3>最近命令</h3></div><button className="text-button" type="button" onClick={(event) => { const inputs = Array.from(event.currentTarget.closest("section")?.querySelectorAll<HTMLInputElement>('input[name="adminKey"]') ?? []); const key = inputs.map((input) => input.value).find(Boolean) ?? ""; void sweepCommands(key); }}>扫描超时</button></div>{recentCommands.length === 0 ? <div className="empty-state">尚无下发命令</div> : <div className="command-list">{recentCommands.slice(0, 10).map((command) => <div key={command.command_id}><span><strong>{command.command_type}</strong><small>{command.device_id} · {command.command_id.slice(0, 8)}</small></span><b className={`command-${command.status}`}>{command.status}</b><small>{command.attempts}/{command.max_attempts}{command.last_failure_reason ? ` · ${command.last_failure_reason}` : ""}</small></div>)}</div>}</article>
+              </div>
+              <div className="validation-grid phase-validation"><Validation title="命令能力校验" text="未声明能力的命令拒绝入队。" status="通过" /><Validation title="ACK与幂等" text="重复ACK安全返回，尝试记录独立保存。" status="通过" /><Validation title="超时与失败" text="超时重排队，达到上限后保留ACK_TIMEOUT。" status="通过" /></div>
             </section>
           )}
 

@@ -22,6 +22,13 @@
       "when": 1785745082656,
       "tag": "0002_wide_black_panther",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1785748699025,
+      "tag": "0003_late_professor_monster",
+      "breakpoints": true
     }
   ]
 }

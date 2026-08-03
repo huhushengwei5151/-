@@ -18,6 +18,37 @@ export async function ensureOperationalSchema() {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_devices_person_id ON devices(person_id)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS device_profiles (
+      device_id TEXT PRIMARY KEY, firmware_version TEXT NOT NULL DEFAULT 'unknown', protocol_name TEXT NOT NULL DEFAULT 'radar_http',
+      protocol_version TEXT NOT NULL DEFAULT '1.0', capabilities_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS adapter_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, adapter TEXT NOT NULL, source_message_id TEXT NOT NULL, device_id TEXT,
+      raw_encoding TEXT NOT NULL, raw_payload TEXT NOT NULL, normalized_json TEXT, status TEXT NOT NULL,
+      failure_reason TEXT, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS uq_adapter_source_message ON adapter_messages(adapter, source_message_id)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_adapter_status_received ON adapter_messages(status, received_at)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS standard_events (
+      event_id TEXT PRIMARY KEY, source_message_id TEXT NOT NULL, adapter TEXT NOT NULL, device_id TEXT NOT NULL,
+      event_type TEXT NOT NULL, event_time INTEGER NOT NULL, protocol_version TEXT NOT NULL, payload_json TEXT NOT NULL,
+      order_status TEXT NOT NULL DEFAULT 'normal', received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS uq_standard_device_source ON standard_events(device_id, source_message_id)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_standard_device_time ON standard_events(device_id, event_time)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS device_commands (
+      command_id TEXT PRIMARY KEY, device_id TEXT NOT NULL, command_type TEXT NOT NULL, payload_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3,
+      ack_timeout_seconds INTEGER NOT NULL DEFAULT 30, ack_deadline INTEGER, last_failure_reason TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_commands_device_status ON device_commands(device_id, status)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_commands_status_deadline ON device_commands(status, ack_deadline)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS command_attempts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, command_id TEXT NOT NULL, attempt_no INTEGER NOT NULL,
+      adapter TEXT NOT NULL, status TEXT NOT NULL, failure_reason TEXT, sent_at INTEGER NOT NULL, acked_at INTEGER
+    )`),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS uq_command_attempt ON command_attempts(command_id, attempt_no)"),
     db.prepare(`CREATE TABLE IF NOT EXISTS telemetry (
       id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT NOT NULL, data_type TEXT NOT NULL,
       event_time INTEGER NOT NULL, heart_rate INTEGER, breath_rate INTEGER, numeric_value INTEGER,
