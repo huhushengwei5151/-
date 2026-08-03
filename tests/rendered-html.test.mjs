@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 test("contains the complete care platform product shell", async () => {
-  const [page, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, aiApi, adapters, commands, runtime] = await Promise.all([
+  const [page, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, aiApi, adapters, commands, runtime, tcpGateway] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/Dashboard.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
@@ -15,6 +15,7 @@ test("contains the complete care platform product shell", async () => {
     readFile(new URL("../lib/protocol-adapters.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/v2/commands/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../gateways/tcp24/server.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(page, /<Dashboard\s*\/>/);
   assert.match(dashboard, /3位长者需要重点复核/);
@@ -48,6 +49,9 @@ test("contains the complete care platform product shell", async () => {
   assert.match(runtime, /CREATE TABLE IF NOT EXISTS standard_events/);
   assert.match(runtime, /CREATE TABLE IF NOT EXISTS device_commands/);
   assert.match(runtime, /CREATE TABLE IF NOT EXISTS command_attempts/);
+  assert.match(tcpGateway, /createServer/);
+  assert.match(tcpGateway, /QUEUED_FOR_REPLAY/);
+  assert.match(tcpGateway, /replaySpool/);
   assert.match(layout, /安澜智慧看护中台/);
   assert.doesNotMatch(`${page}${dashboard}${layout}${packageJson}`, /codex-preview|Building your site|react-loading-skeleton/);
 });

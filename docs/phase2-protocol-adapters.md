@@ -21,7 +21,7 @@ TCP 2.4、NB-IoT/Cat.1、MQTT物模型和4G Protobuf只负责把厂商报文转�
 | MQTT物模型 | `POST /api/v2/adapters/mqtt` | Topic `/sys/{device}/thing/event/{type}/post`，消息含`id/time/params` |
 | 4G Protobuf | `POST /api/v2/adapters/protobuf4g` | 字段1设备、2消息、3事件类型、4事件时间、5 payload_json、6协议版本 |
 
-TCP是独立网关进程负责长连接、粘包拆包和断线重连，完成帧后再通过HTTPS调用平台；Cloudflare Web运行时本身不直接监听原始TCP端口。
+TCP由`gateways/tcp24/server.mjs`独立进程负责长连接、换行分帧、帧大小限制、平台转发、失败落盘和15秒重放；Cloudflare Web运行时本身不直接监听原始TCP端口。
 
 ## 内部标准事件
 
