@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { baselineAlerts, dailyBaseline, datasetTotals, devices, type Device } from "./baseline";
 
-type View = "overview" | "insights" | "devices" | "onboarding" | "alerts" | "ingest" | "replay";
+type View = "overview" | "insights" | "devices" | "onboarding" | "alerts" | "ai" | "ingest" | "replay";
 type SavedResident = { resident_id: string; display_name: string; room_name: string; bed_name: string; care_level: string };
 type SavedDevice = { device_id: string; device_name: string; product_key: string; person_id: string | null; room_name: string | null; status: number; last_seen_at: number | null };
 
@@ -13,6 +13,7 @@ const primaryNav: { key: View; label: string; short: string }[] = [
   { key: "onboarding", label: "长者建档", short: "建档" },
   { key: "alerts", label: "健康事件", short: "事件" },
   { key: "insights", label: "健康数据分析", short: "分析" },
+  { key: "ai", label: "AI护理助手", short: "AI" },
 ];
 
 const supportNav: { key: View; label: string; short: string }[] = [
@@ -49,6 +50,9 @@ export default function Dashboard() {
   const [submitting, setSubmitting] = useState(false);
   const [registeredDevice, setRegisteredDevice] = useState("");
   const [registeredSecret, setRegisteredSecret] = useState("");
+  const [aiConfigured, setAiConfigured] = useState(false);
+  const [aiModel, setAiModel] = useState("qwen-plus");
+  const [aiResult, setAiResult] = useState("");
 
   useEffect(() => {
     if (!replaying) return;
@@ -73,6 +77,14 @@ export default function Dashboard() {
       if (residentResult.code === 0) setSavedResidents(residentResult.data ?? []);
       if (deviceResult.code === 0) setSavedDevices(deviceResult.data ?? []);
     }).catch(() => setFormMessage("暂时无法读取已录入资料，请稍后重试。"));
+  }, [view]);
+
+  useEffect(() => {
+    if (view !== "ai") return;
+    void fetch("/api/ai/care-analysis").then((response) => response.json()).then((result) => {
+      setAiConfigured(Boolean(result.data?.configured));
+      setAiModel(result.data?.model || "qwen-plus");
+    }).catch(() => setAiConfigured(false));
   }, [view]);
 
   async function submitResident(event: FormEvent<HTMLFormElement>) {
@@ -108,13 +120,28 @@ export default function Dashboard() {
     }) });
     const result = await response.json();
     setSubmitting(false);
-    setFormMessage(result.code === 0 ? "设备已登记并完成长者绑定，可以发送测试数据。" : `登记失败：${result.msg}`);
+    setFormMessage(result.code === 0 ? "已同步小程序激活设备并完成长者绑定，可以发送测试数据。" : `同步失败：${result.msg}`);
     if (result.code === 0) {
       setRegisteredDevice(deviceId);
       setRegisteredSecret(result.data.deviceSecret);
       const refreshed = await fetch("/api/devices").then((item) => item.json());
       if (refreshed.code === 0) setSavedDevices(refreshed.data ?? []);
     }
+  }
+
+  async function submitAi(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setAiResult("");
+    const form = new FormData(event.currentTarget);
+    const response = await fetch("/api/ai/care-analysis", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-ai-access-key": String(form.get("accessKey") ?? "") },
+      body: JSON.stringify({ task: form.get("task"), residentId: form.get("residentId"), context: form.get("context") }),
+    });
+    const result = await response.json();
+    setSubmitting(false);
+    setAiResult(result.code === 0 ? result.data.content : `暂时无法生成：${result.msg}`);
   }
 
   async function testDevice() {
@@ -351,25 +378,52 @@ export default function Dashboard() {
             </section>
           )}
 
+          {view === "ai" && (
+            <section className="ai-page">
+              <div className="page-intro"><div><span className="section-kicker">赛题2 · 千问能力预留</span><h2>AI护理助手</h2><p>基于已选长者的健康数据生成护理摘要、风险复核清单和交班建议，不替代医护诊断。</p></div><span className={`ai-status ${aiConfigured ? "ready" : "waiting"}`}><Dot tone={aiConfigured ? "green" : "amber"} />{aiConfigured ? `${aiModel} 已接通` : "接口已就绪 · 凭证待配置"}</span></div>
+              <div className="ai-layout">
+                <form className="panel ai-form" onSubmit={submitAi}>
+                  <div className="panel-head"><div><span className="section-kicker">护理任务</span><h3>生成辅助建议</h3></div><span className="model-chip">{aiModel}</span></div>
+                  <div className="form-grid">
+                    <label><span>分析对象</span><select name="residentId" defaultValue="长者03">{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label>
+                    <label><span>任务类型</span><select name="task" defaultValue="risk_summary"><option value="daily_report">当日护理摘要</option><option value="weekly_report">7天趋势小结</option><option value="risk_summary">风险复核清单</option><option value="care_plan">护理行动建议</option></select></label>
+                    <label className="form-wide"><span>健康数据与护理上下文 *</span><textarea name="context" rows={9} required defaultValue={"数据周期：2026-07-26至2026-08-02\n心率：存在连续低值，请复核测量与设备佩戴情况\n呼吸：出现低值记录\n在离床：当前离床活动\n数据质量：分钟序列存在间隔，需区分真实异常与断传\n要求：仅基于上述数据，输出需要护理员核实的事项和建议优先级。"} /></label>
+                    <label className="form-wide"><span>AI访问码 *</span><input name="accessKey" type="password" required autoComplete="off" placeholder="用于保护公开网页上的计费调用" /></label>
+                  </div>
+                  <button className="primary-action" disabled={submitting || !aiConfigured}>{submitting ? "千问分析中…" : aiConfigured ? "生成护理建议" : "等待配置千问服务"}</button>
+                  {!aiConfigured && <p className="form-message">服务端路由与页面已完成。配置 QWEN_API_KEY、QWEN_BASE_URL 和 AI_WEB_ACCESS_KEY 后即可启用。</p>}
+                </form>
+                <article className="panel ai-result">
+                  <div className="panel-head"><div><span className="section-kicker">结构化输出</span><h3>护理辅助结果</h3></div></div>
+                  {aiResult ? <div className="ai-output">{aiResult}</div> : <div className="ai-empty"><span>AI</span><strong>尚未生成结果</strong><p>建议先核对数据完整性，再让AI提炼异常、证据、优先级和护理行动。系统提示词会限制模型只使用所提供的数据。</p></div>}
+                  <div className="ai-boundary"><strong>使用边界</strong><p>输出用于护理信息整理和复核，不提供疾病诊断、用药调整或紧急处置替代；发现高风险情况仍应执行机构既定应急流程。</p></div>
+                </article>
+              </div>
+              <div className="validation-grid phase-validation"><Validation title="服务端代理" text="浏览器不接触千问密钥，统一由服务端调用百炼。" status="通过" /><Validation title="计费接口保护" text="公开网页使用独立AI访问码，避免匿名消耗额度。" status="通过" /><Validation title="真实模型联调" text="等待百炼工作空间地址、API Key和访问码配置。" status={aiConfigured ? "通过" : "等待"} /></div>
+            </section>
+          )}
+
           {view === "ingest" && (
             <section className="ingest-page">
-              <div className="page-intro"><div><span className="section-kicker">设备登记与绑定</span><h2>完成健康设备接入</h2><p>依次完成设备登记、长者绑定和测试数据验证；通过后即可接收真实设备报文。</p></div><span className="api-badge"><Dot />已登记 {savedDevices.length} 台</span></div>
-              <div className="setup-steps"><div className="active"><b>1</b><span><strong>登记设备</strong><small>填写编号与产品类型</small></span></div><i /><div className={registeredDevice ? "active" : ""}><b>2</b><span><strong>绑定长者</strong><small>使用建档编号关联</small></span></div><i /><div className={formMessage.includes("验证通过") ? "active" : ""}><b>3</b><span><strong>接入验证</strong><small>发送一条测试体征</small></span></div></div>
+              <div className="page-intro"><div><span className="section-kicker">小程序激活 · Web绑定</span><h2>同步已激活健康设备</h2><p>新设备先在小程序完成扫码、配网和激活；Web端只负责同步设备身份、绑定长者和验证健康数据。</p></div><span className="api-badge"><Dot />已同步 {savedDevices.length} 台</span></div>
+              <div className="activation-boundary"><strong>功能边界</strong><span>小程序：扫码 → 配网 → 云端激活</span><i>→</i><span>Web：同步设备 → 绑定档案 → 数据验证</span></div>
+              <div className="setup-steps five"><div className="active"><b>1</b><span><strong>小程序扫码</strong><small>识别设备SN</small></span></div><i /><div className="active"><b>2</b><span><strong>配网激活</strong><small>小程序完成</small></span></div><i /><div className={registeredDevice ? "active" : ""}><b>3</b><span><strong>同步设备</strong><small>录入激活编号</small></span></div><i /><div className={registeredDevice ? "active" : ""}><b>4</b><span><strong>绑定长者</strong><small>关联健康档案</small></span></div><i /><div className={formMessage.includes("验证通过") ? "active" : ""}><b>5</b><span><strong>数据验证</strong><small>验证签名入库</small></span></div></div>
               <div className="ingest-grid onboarding-ingest">
                 <form className="panel onboarding-form" onSubmit={submitDevice}>
                   <div className="form-grid">
                     <label className="form-wide"><span>管理员接入码 *</span><input name="adminKey" type="password" required autoComplete="off" placeholder="用于保护设备登记操作" /></label>
-                    <label><span>设备编号 *</span><input name="deviceId" required placeholder="设备SN或deviceName" /></label>
+                    <label><span>小程序激活后的设备编号 *</span><input name="deviceId" required placeholder="设备SN或deviceName" /></label>
                     <label><span>设备名称</span><input name="deviceName" placeholder="例如：101床生命雷达" /></label>
-                    <label><span>产品类型</span><select name="productKey" defaultValue="life_radar"><option value="life_radar">生命雷达</option><option value="cat1">Cat.1设备</option><option value="health_4g">4G健康设备</option></select></label>
+                    <label><span>激活渠道</span><input value="设备小程序" readOnly aria-label="激活渠道" /></label>
+                    <label><span>第一阶段产品</span><select name="productKey" defaultValue="life_radar"><option value="life_radar">生命雷达 · HTTP v1</option></select></label>
                     <label><span>房间床位</span><input name="roomName" placeholder="例如：A1-101 · 1床" /></label>
                     <label className="form-wide"><span>绑定长者档案编号</span><input name="personId" list="resident-options" placeholder="例如：RES-XXXXXXXX" /><datalist id="resident-options">{savedResidents.map((resident) => <option key={resident.resident_id} value={resident.resident_id}>{resident.display_name}</option>)}</datalist></label>
                   </div>
-                  <div className="form-actions"><button className="primary-action" disabled={submitting}>{submitting ? "正在登记…" : "登记并绑定"}</button><button type="button" className="secondary-action" disabled={!registeredDevice || submitting} onClick={testDevice}>发送测试数据</button></div>
+                  <div className="form-actions"><button className="primary-action" disabled={submitting}>{submitting ? "正在同步…" : "同步并绑定"}</button><button type="button" className="secondary-action" disabled={!registeredDevice || submitting} onClick={testDevice}>发送测试数据</button></div>
                   {formMessage && <p className="form-message" role="status">{formMessage}</p>}
                   {registeredSecret && <div className="secret-box"><strong>设备密钥（仅本次显示）</strong><code>{registeredSecret}</code><small>设备侧使用此密钥计算 HMAC-SHA256，请安全保存。</small></div>}
                 </form>
-                <article className="panel connection-guide"><span className="section-kicker">雷达 HTTP 正式契约</span><h3>v1 推送参数</h3><p>网页保持公开，设备写入接口采用逐设备HMAC签名；旧版无签名地址已停止接收。</p><div className="endpoint-rule"><span>正式地址</span><code>POST /api/v1/telemetry</code></div><div className="endpoint-rule"><span>签名原文</span><code>timestamp.rawBody</code></div><div className="endpoint-rule"><span>签名请求头</span><code>X-Request-Timestamp / X-Signature</code></div><div className="endpoint-rule"><span>算法</span><code>HMAC-SHA256 · hex</code></div></article>
+                <article className="panel connection-guide"><span className="section-kicker">雷达 HTTP 正式契约</span><h3>小程序激活后的数据链路</h3><p>小程序负责设备可用性和云端激活；激活成功后，上游以已同步设备编号向本平台推送。网页保持公开，写接口采用逐设备HMAC签名。</p><div className="endpoint-rule"><span>激活入口</span><code>设备方小程序</code></div><div className="endpoint-rule"><span>正式地址</span><code>POST /api/v1/telemetry</code></div><div className="endpoint-rule"><span>签名请求头</span><code>X-Request-Timestamp / X-Signature</code></div><div className="endpoint-rule"><span>算法</span><code>HMAC-SHA256 · hex</code></div></article>
               </div>
               <h3 className="subsection-title">协议适配状态</h3>
               <div className="adapter-grid">
