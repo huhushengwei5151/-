@@ -48,6 +48,7 @@ export default function Dashboard() {
   const [formMessage, setFormMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [registeredDevice, setRegisteredDevice] = useState("");
+  const [registeredSecret, setRegisteredSecret] = useState("");
 
   useEffect(() => {
     if (!replaying) return;
@@ -101,7 +102,7 @@ export default function Dashboard() {
     setFormMessage("");
     const form = new FormData(event.currentTarget);
     const deviceId = String(form.get("deviceId") ?? "").trim();
-    const response = await fetch("/api/devices", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+    const response = await fetch("/api/devices", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": String(form.get("adminKey") ?? "") }, body: JSON.stringify({
       deviceId, deviceName: form.get("deviceName"), productKey: form.get("productKey"),
       personId: form.get("personId"), roomName: form.get("roomName"),
     }) });
@@ -110,20 +111,24 @@ export default function Dashboard() {
     setFormMessage(result.code === 0 ? "设备已登记并完成长者绑定，可以发送测试数据。" : `登记失败：${result.msg}`);
     if (result.code === 0) {
       setRegisteredDevice(deviceId);
+      setRegisteredSecret(result.data.deviceSecret);
       const refreshed = await fetch("/api/devices").then((item) => item.json());
       if (refreshed.code === 0) setSavedDevices(refreshed.data ?? []);
     }
   }
 
   async function testDevice() {
-    if (!registeredDevice) return;
+    if (!registeredDevice || !registeredSecret) return;
     setSubmitting(true);
-    const response = await fetch("/api/telemetry", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
-      deviceName: registeredDevice, heartRate: 66, breathRate: 16, time: Date.now(),
-    }) });
+    const requestTime = Date.now();
+    const rawBody = JSON.stringify({ version: "1.0", messageId: crypto.randomUUID(), deviceName: registeredDevice, eventType: "vital", eventTime: requestTime, mode: "live", payload: { heartRate: 66, breathRate: 16 } });
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(registeredSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const signed = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${requestTime}.${rawBody}`));
+    const signature = Array.from(new Uint8Array(signed), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const response = await fetch("/api/v1/telemetry", { method: "POST", headers: { "content-type": "application/json", "x-request-timestamp": String(requestTime), "x-signature": signature }, body: rawBody });
     const result = await response.json();
     setSubmitting(false);
-    setFormMessage(result.code === 0 ? "接入验证通过：测试心率与呼吸数据已成功入库。" : `验证失败：${result.msg}`);
+    setFormMessage(result.code === 0 ? `接入验证通过：签名校验成功，数据已入库（${result.data.orderStatus}）。` : `验证失败：${result.msg}`);
   }
 
   const filteredDevices = useMemo(() => {
@@ -353,6 +358,7 @@ export default function Dashboard() {
               <div className="ingest-grid onboarding-ingest">
                 <form className="panel onboarding-form" onSubmit={submitDevice}>
                   <div className="form-grid">
+                    <label className="form-wide"><span>管理员接入码 *</span><input name="adminKey" type="password" required autoComplete="off" placeholder="用于保护设备登记操作" /></label>
                     <label><span>设备编号 *</span><input name="deviceId" required placeholder="设备SN或deviceName" /></label>
                     <label><span>设备名称</span><input name="deviceName" placeholder="例如：101床生命雷达" /></label>
                     <label><span>产品类型</span><select name="productKey" defaultValue="life_radar"><option value="life_radar">生命雷达</option><option value="cat1">Cat.1设备</option><option value="health_4g">4G健康设备</option></select></label>
@@ -361,25 +367,37 @@ export default function Dashboard() {
                   </div>
                   <div className="form-actions"><button className="primary-action" disabled={submitting}>{submitting ? "正在登记…" : "登记并绑定"}</button><button type="button" className="secondary-action" disabled={!registeredDevice || submitting} onClick={testDevice}>发送测试数据</button></div>
                   {formMessage && <p className="form-message" role="status">{formMessage}</p>}
+                  {registeredSecret && <div className="secret-box"><strong>设备密钥（仅本次显示）</strong><code>{registeredSecret}</code><small>设备侧使用此密钥计算 HMAC-SHA256，请安全保存。</small></div>}
                 </form>
-                <article className="panel connection-guide"><span className="section-kicker">真实设备配置</span><h3>推送参数</h3><p>在设备厂商平台将数据推送地址设置为本站接口，并确保报文至少携带设备编号和毫秒时间戳。</p><div className="endpoint-rule"><span>地址</span><code>POST /api/telemetry</code></div><div className="endpoint-rule"><span>身份字段</span><code>deviceName</code></div><div className="endpoint-rule"><span>时间字段</span><code>time · UTC毫秒</code></div><div className="endpoint-rule"><span>验证体征</span><code>heartRate + breathRate</code></div></article>
+                <article className="panel connection-guide"><span className="section-kicker">雷达 HTTP 正式契约</span><h3>v1 推送参数</h3><p>网页保持公开，设备写入接口采用逐设备HMAC签名；旧版无签名地址已停止接收。</p><div className="endpoint-rule"><span>正式地址</span><code>POST /api/v1/telemetry</code></div><div className="endpoint-rule"><span>签名原文</span><code>timestamp.rawBody</code></div><div className="endpoint-rule"><span>签名请求头</span><code>X-Request-Timestamp / X-Signature</code></div><div className="endpoint-rule"><span>算法</span><code>HMAC-SHA256 · hex</code></div></article>
               </div>
               <h3 className="subsection-title">协议适配状态</h3>
               <div className="adapter-grid">
-                <Adapter name="雷达 HTTP JSON" detail="心率 / 呼吸 / 体动 / 离床 / 状态" status="已就绪" tone="ready" />
-                <Adapter name="IoT TCP 2.4" detail="注册 / 心跳 / SOS / 定位 / 命令下发" status="待联调" tone="pending" />
-                <Adapter name="4G 健康设备" detail="Protobuf / ECG / RRI / SpO₂" status="待样本" tone="pending" />
+                <Adapter name="雷达 HTTP v1" detail="状态 / 体征 / 跌倒 / 活动 / 离床 / 体动 / 睡眠" status="本阶段已实现" tone="ready" />
+                <Adapter name="真实设备连续测试" detail="签名、补传、乱序、异常报文与成功率" status="等待设备方" tone="working" />
+                <Adapter name="其他设备协议" detail="TCP / Cat.1 / 4G 暂不在第一阶段实施" status="已冻结" tone="pending" />
               </div>
               <div className="ingest-grid technical-grid">
-                <article className="panel endpoint-panel"><span className="section-kicker">接收端点</span><h3>POST /api/telemetry</h3><p>兼容当前《数据推送》中的设备状态、实时心率呼吸、跌倒、活动量、离床和体动结构。</p><div className="endpoint-rule"><span>幂等键</span><code>deviceName + dataType + time</code></div><div className="endpoint-rule"><span>成功响应</span><code>{`{ "code": 0, "msg": "success" }`}</code></div><div className="endpoint-rule"><span>时间标准</span><code>UTC 毫秒时间戳</code></div></article>
+                <article className="panel endpoint-panel"><span className="section-kicker">处理规则</span><h3>POST /api/v1/telemetry</h3><p>统一接收七类雷达事件；未知设备、验签失败和格式错误报文进入隔离区，不写入正式健康数据。</p><div className="endpoint-rule"><span>幂等键</span><code>deviceName + messageId / eventType + eventTime</code></div><div className="endpoint-rule"><span>成功响应</span><code>HTTP 200 · code 0</code></div><div className="endpoint-rule"><span>补传模式</span><code>mode = backfill</code></div><div className="endpoint-rule"><span>重试规则</span><code>仅 retryable = true 时指数退避</code></div></article>
                 <article className="code-panel"><div><span>实时心率呼吸 · 请求示例</span><b>JSON</b></div><pre>{`{
+  "version": "1.0",
+  "messageId": "msg-000001",
   "deviceName": "CAA231200185",
-  "breathRate": 17,
-  "heartRate": 66,
-  "time": 1785684431000
-}`}</pre></article>
+  "eventType": "vital",
+  "eventTime": 1785684431000,
+  "mode": "live",
+  "payload": {
+    "breathRate": 17,
+    "heartRate": 66
+  }
+                }`}</pre></article>
               </div>
-              <div className="notice"><strong>睡眠数据边界</strong><p>数据中心文档标明睡眠推送暂未统一实现。平台保留结构，但在收到真实算法数据前统一标注为“模拟/待验证”。</p></div>
+              <article className="panel contract-panel">
+                <div className="panel-head"><div><span className="section-kicker">响应与重试契约</span><h3>业务错误码</h3></div><span className="coverage-range">请求超时建议 3 秒</span></div>
+                <div className="contract-table"><div className="contract-row contract-head"><span>HTTP</span><span>业务码</span><span>含义</span><span>设备处理</span></div><div className="contract-row"><span>200</span><code>0</code><span>接收成功或重复包</span><strong>停止重试</strong></div><div className="contract-row"><span>400 / 422</span><code>1002</code><span>报文或字段不合法</span><strong>修正后重发</strong></div><div className="contract-row"><span>403</span><code>1003</code><span>设备未登记，已隔离</span><strong>登记后重发</strong></div><div className="contract-row"><span>401</span><code>1004 / 1005</code><span>签名错误或请求过期</span><strong>校时/换密钥后重发</strong></div><div className="contract-row"><span>500</span><code>1500</code><span>临时服务异常</span><strong>1、2、4、8秒退避</strong></div></div>
+              </article>
+              <div className="notice"><strong>睡眠数据边界</strong><p>接口已支持睡眠 overview、detail、bodyMotions 和 ambulations 结构，但数据中心尚未统一提供真实睡眠推送，因此当前仍标记为“接口就绪、真实数据待验证”。</p></div>
+              <div className="validation-grid phase-validation"><Validation title="七类报文契约" text="统一信封和七类payload校验已实现。" status="通过" /><Validation title="安全与可靠性" text="逐设备HMAC、隔离区、幂等与补传标记已实现。" status="通过" /><Validation title="真实设备24小时" text="等待设备方提供真实设备和连续联调窗口。" status="等待" /></div>
             </section>
           )}
 

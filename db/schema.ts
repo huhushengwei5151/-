@@ -47,6 +47,40 @@ export const telemetry = sqliteTable("telemetry", {
   index("idx_telemetry_device_time").on(table.deviceId, table.eventTime),
 ]);
 
+export const telemetryV1 = sqliteTable("telemetry_v1", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  messageId: text("message_id").notNull(),
+  deviceId: text("device_id").notNull(),
+  protocolVersion: text("protocol_version").notNull().default("1.0"),
+  eventType: text("event_type").notNull(),
+  eventTime: integer("event_time").notNull(),
+  requestTime: integer("request_time").notNull(),
+  transferMode: text("transfer_mode").notNull().default("live"),
+  orderStatus: text("order_status").notNull().default("normal"),
+  payloadJson: text("payload_json").notNull(),
+  rawJson: text("raw_json").notNull(),
+  receivedAt: text("received_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  uniqueIndex("uq_telemetry_v1_device_message").on(table.deviceId, table.messageId),
+  uniqueIndex("uq_telemetry_v1_device_type_time").on(table.deviceId, table.eventType, table.eventTime),
+  index("idx_telemetry_v1_device_time").on(table.deviceId, table.eventTime),
+]);
+
+export const ingestQuarantine = sqliteTable("ingest_quarantine", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  messageId: text("message_id"),
+  claimedDeviceId: text("claimed_device_id"),
+  eventType: text("event_type"),
+  eventTime: integer("event_time"),
+  reasonCode: text("reason_code").notNull(),
+  reasonDetail: text("reason_detail").notNull(),
+  rawJson: text("raw_json").notNull(),
+  replayStatus: text("replay_status").notNull().default("pending"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_quarantine_status_time").on(table.replayStatus, table.createdAt),
+]);
+
 export const alerts = sqliteTable("alerts", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   deviceId: text("device_id").notNull(),
