@@ -1,6 +1,23 @@
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
+export const residents = sqliteTable("residents", {
+  residentId: text("resident_id").primaryKey(),
+  displayName: text("display_name").notNull(),
+  sex: text("sex"),
+  birthYear: integer("birth_year"),
+  roomName: text("room_name").notNull(),
+  bedName: text("bed_name").notNull(),
+  careLevel: text("care_level").notNull().default("常规护理"),
+  emergencyContact: text("emergency_contact"),
+  notes: text("notes"),
+  status: text("status").notNull().default("active"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  index("idx_residents_status_room").on(table.status, table.roomName),
+]);
+
 export const devices = sqliteTable("devices", {
   deviceId: text("device_id").primaryKey(),
   deviceName: text("device_name").notNull(),
@@ -10,7 +27,9 @@ export const devices = sqliteTable("devices", {
   roomName: text("room_name"),
   lastSeenAt: integer("last_seen_at"),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
-});
+}, (table) => [
+  index("idx_devices_person_id").on(table.personId),
+]);
 
 export const telemetry = sqliteTable("telemetry", {
   id: integer("id").primaryKey({ autoIncrement: true }),

@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { ensureOperationalSchema } from "../../../db/runtime";
 
 type TelemetryPayload = {
   deviceName?: string;
@@ -12,30 +13,6 @@ type TelemetryPayload = {
   sleepMovement?: number;
   time?: number;
 };
-
-async function ensureSchema() {
-  const db = env.DB;
-  await db.batch([
-    db.prepare(`CREATE TABLE IF NOT EXISTS devices (
-      device_id TEXT PRIMARY KEY, device_name TEXT NOT NULL, product_key TEXT NOT NULL DEFAULT 'life_radar',
-      status INTEGER NOT NULL DEFAULT 0, person_id TEXT, room_name TEXT, last_seen_at INTEGER,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS telemetry (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT NOT NULL, data_type TEXT NOT NULL,
-      event_time INTEGER NOT NULL, heart_rate INTEGER, breath_rate INTEGER, numeric_value INTEGER,
-      status_code INTEGER, raw_json TEXT NOT NULL, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS uq_telemetry_device_type_time ON telemetry(device_id, data_type, event_time)"),
-    db.prepare("CREATE INDEX IF NOT EXISTS idx_telemetry_device_time ON telemetry(device_id, event_time)"),
-    db.prepare(`CREATE TABLE IF NOT EXISTS alerts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT NOT NULL, alert_type TEXT NOT NULL,
-      level TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, event_time INTEGER NOT NULL,
-      status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`),
-    db.prepare("CREATE INDEX IF NOT EXISTS idx_alerts_status_time ON alerts(status, event_time)"),
-  ]);
-}
 
 function classify(payload: TelemetryPayload) {
   if (payload.heartRate !== undefined || payload.breathRate !== undefined) return "vital";
@@ -57,7 +34,7 @@ function detectAlert(payload: TelemetryPayload) {
 
 export async function GET(request: Request) {
   try {
-    await ensureSchema();
+    await ensureOperationalSchema();
     const url = new URL(request.url);
     const deviceName = url.searchParams.get("deviceName");
     const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? 100)));
@@ -73,7 +50,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await ensureSchema();
+    await ensureOperationalSchema();
     const payload = await request.json() as TelemetryPayload;
     if (!payload.deviceName || !Number.isFinite(payload.time)) {
       return Response.json({ code: 400, msg: "deviceName and numeric time are required", data: null }, { status: 400 });

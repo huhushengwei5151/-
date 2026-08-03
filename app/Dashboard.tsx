@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { baselineAlerts, dailyBaseline, datasetTotals, devices, type Device } from "./baseline";
 
-type View = "overview" | "insights" | "devices" | "alerts" | "ingest" | "replay";
+type View = "overview" | "insights" | "devices" | "onboarding" | "alerts" | "ingest" | "replay";
+type SavedResident = { resident_id: string; display_name: string; room_name: string; bed_name: string; care_level: string };
+type SavedDevice = { device_id: string; device_name: string; product_key: string; person_id: string | null; room_name: string | null; status: number; last_seen_at: number | null };
 
 const primaryNav: { key: View; label: string; short: string }[] = [
   { key: "overview", label: "护理工作台", short: "工作台" },
   { key: "devices", label: "长者健康档案", short: "长者" },
+  { key: "onboarding", label: "长者建档", short: "建档" },
   { key: "alerts", label: "健康事件", short: "事件" },
   { key: "insights", label: "健康数据分析", short: "分析" },
 ];
@@ -40,6 +43,11 @@ export default function Dashboard() {
   const [acknowledged, setAcknowledged] = useState<number[]>([]);
   const [replay, setReplay] = useState(0);
   const [replaying, setReplaying] = useState(false);
+  const [savedResidents, setSavedResidents] = useState<SavedResident[]>([]);
+  const [savedDevices, setSavedDevices] = useState<SavedDevice[]>([]);
+  const [formMessage, setFormMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [registeredDevice, setRegisteredDevice] = useState("");
 
   useEffect(() => {
     if (!replaying) return;
@@ -54,6 +62,69 @@ export default function Dashboard() {
     }, 250);
     return () => window.clearInterval(timer);
   }, [replaying]);
+
+  useEffect(() => {
+    if (view !== "onboarding" && view !== "ingest") return;
+    void Promise.all([
+      fetch("/api/residents").then((response) => response.json()),
+      fetch("/api/devices").then((response) => response.json()),
+    ]).then(([residentResult, deviceResult]) => {
+      if (residentResult.code === 0) setSavedResidents(residentResult.data ?? []);
+      if (deviceResult.code === 0) setSavedDevices(deviceResult.data ?? []);
+    }).catch(() => setFormMessage("暂时无法读取已录入资料，请稍后重试。"));
+  }, [view]);
+
+  async function submitResident(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    setSubmitting(true);
+    setFormMessage("");
+    const form = new FormData(formElement);
+    const response = await fetch("/api/residents", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      displayName: form.get("displayName"), sex: form.get("sex"), birthYear: Number(form.get("birthYear")) || undefined,
+      roomName: form.get("roomName"), bedName: form.get("bedName"), careLevel: form.get("careLevel"),
+      emergencyContact: form.get("emergencyContact"), notes: form.get("notes"),
+    }) });
+    const result = await response.json();
+    setSubmitting(false);
+    setFormMessage(result.code === 0 ? `建档成功，档案编号：${result.data.residentId}` : `建档失败：${result.msg}`);
+    if (result.code === 0) {
+      formElement.reset();
+      const refreshed = await fetch("/api/residents").then((item) => item.json());
+      if (refreshed.code === 0) setSavedResidents(refreshed.data ?? []);
+    }
+  }
+
+  async function submitDevice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setFormMessage("");
+    const form = new FormData(event.currentTarget);
+    const deviceId = String(form.get("deviceId") ?? "").trim();
+    const response = await fetch("/api/devices", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      deviceId, deviceName: form.get("deviceName"), productKey: form.get("productKey"),
+      personId: form.get("personId"), roomName: form.get("roomName"),
+    }) });
+    const result = await response.json();
+    setSubmitting(false);
+    setFormMessage(result.code === 0 ? "设备已登记并完成长者绑定，可以发送测试数据。" : `登记失败：${result.msg}`);
+    if (result.code === 0) {
+      setRegisteredDevice(deviceId);
+      const refreshed = await fetch("/api/devices").then((item) => item.json());
+      if (refreshed.code === 0) setSavedDevices(refreshed.data ?? []);
+    }
+  }
+
+  async function testDevice() {
+    if (!registeredDevice) return;
+    setSubmitting(true);
+    const response = await fetch("/api/telemetry", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      deviceName: registeredDevice, heartRate: 66, breathRate: 16, time: Date.now(),
+    }) });
+    const result = await response.json();
+    setSubmitting(false);
+    setFormMessage(result.code === 0 ? "接入验证通过：测试心率与呼吸数据已成功入库。" : `验证失败：${result.msg}`);
+  }
 
   const filteredDevices = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -165,6 +236,34 @@ export default function Dashboard() {
             </>
           )}
 
+          {view === "onboarding" && (
+            <section className="onboarding-page">
+              <div className="page-intro"><div><span className="section-kicker">人员录入</span><h2>新增长者健康档案</h2><p>先建立人员与床位资料，系统生成唯一档案编号，随后可在设备接入页完成绑定。</p></div><span className="source-badge">已建档 {savedResidents.length} 人</span></div>
+              <div className="onboarding-layout">
+                <form className="panel onboarding-form" onSubmit={submitResident}>
+                  <div className="panel-head"><div><span className="section-kicker">必填项已标注</span><h3>基本与护理资料</h3></div></div>
+                  <div className="form-grid">
+                    <label><span>长者姓名 *</span><input name="displayName" required placeholder="例如：张阿姨" /></label>
+                    <label><span>性别</span><select name="sex" defaultValue=""><option value="">暂不填写</option><option>女</option><option>男</option></select></label>
+                    <label><span>出生年份</span><input name="birthYear" type="number" min="1900" max="2026" placeholder="例如：1948" /></label>
+                    <label><span>护理等级</span><select name="careLevel" defaultValue="常规护理"><option>常规护理</option><option>重点关注</option><option>特级护理</option></select></label>
+                    <label><span>房间 *</span><input name="roomName" required placeholder="例如：A1-101" /></label>
+                    <label><span>床位 *</span><input name="bedName" required placeholder="例如：1床" /></label>
+                    <label className="form-wide"><span>紧急联系人</span><input name="emergencyContact" placeholder="姓名及联系电话" /></label>
+                    <label className="form-wide"><span>护理备注</span><textarea name="notes" rows={3} placeholder="饮食、行动辅助、过敏等需要当班关注的信息" /></label>
+                  </div>
+                  <button className="primary-action" disabled={submitting}>{submitting ? "正在保存…" : "建立长者档案"}</button>
+                  {formMessage && <p className="form-message" role="status">{formMessage}</p>}
+                </form>
+                <article className="panel saved-list-panel">
+                  <div className="panel-head"><div><span className="section-kicker">持久化档案</span><h3>最近录入</h3></div></div>
+                  {savedResidents.length === 0 ? <div className="empty-state">尚无通过此页面录入的长者</div> : <div className="saved-list">{savedResidents.slice(0, 8).map((resident) => <div key={resident.resident_id}><span className="person-avatar">{resident.display_name.slice(-1)}</span><span><strong>{resident.display_name}</strong><small>{resident.room_name} · {resident.bed_name} · {resident.care_level}</small><code>{resident.resident_id}</code></span></div>)}</div>}
+                  <div className="flow-note"><strong>下一步</strong><p>复制档案编号，前往“系统支撑 → 设备接入”完成设备绑定与测试。</p><button className="text-button" onClick={() => setView("ingest")}>前往设备接入</button></div>
+                </article>
+              </div>
+            </section>
+          )}
+
           {view === "insights" && (
             <section className="insights-page">
               <div className="page-intro">
@@ -249,13 +348,29 @@ export default function Dashboard() {
 
           {view === "ingest" && (
             <section className="ingest-page">
-              <div className="page-intro"><div><span className="section-kicker">统一接入层</span><h2>从设备报文到标准事件</h2><p>现阶段开放雷达HTTP推送入口；TCP、Cat.1和4G适配器按协议逐步接入。</p></div><span className="api-badge"><Dot />接口可用</span></div>
+              <div className="page-intro"><div><span className="section-kicker">设备登记与绑定</span><h2>完成健康设备接入</h2><p>依次完成设备登记、长者绑定和测试数据验证；通过后即可接收真实设备报文。</p></div><span className="api-badge"><Dot />已登记 {savedDevices.length} 台</span></div>
+              <div className="setup-steps"><div className="active"><b>1</b><span><strong>登记设备</strong><small>填写编号与产品类型</small></span></div><i /><div className={registeredDevice ? "active" : ""}><b>2</b><span><strong>绑定长者</strong><small>使用建档编号关联</small></span></div><i /><div className={formMessage.includes("验证通过") ? "active" : ""}><b>3</b><span><strong>接入验证</strong><small>发送一条测试体征</small></span></div></div>
+              <div className="ingest-grid onboarding-ingest">
+                <form className="panel onboarding-form" onSubmit={submitDevice}>
+                  <div className="form-grid">
+                    <label><span>设备编号 *</span><input name="deviceId" required placeholder="设备SN或deviceName" /></label>
+                    <label><span>设备名称</span><input name="deviceName" placeholder="例如：101床生命雷达" /></label>
+                    <label><span>产品类型</span><select name="productKey" defaultValue="life_radar"><option value="life_radar">生命雷达</option><option value="cat1">Cat.1设备</option><option value="health_4g">4G健康设备</option></select></label>
+                    <label><span>房间床位</span><input name="roomName" placeholder="例如：A1-101 · 1床" /></label>
+                    <label className="form-wide"><span>绑定长者档案编号</span><input name="personId" list="resident-options" placeholder="例如：RES-XXXXXXXX" /><datalist id="resident-options">{savedResidents.map((resident) => <option key={resident.resident_id} value={resident.resident_id}>{resident.display_name}</option>)}</datalist></label>
+                  </div>
+                  <div className="form-actions"><button className="primary-action" disabled={submitting}>{submitting ? "正在登记…" : "登记并绑定"}</button><button type="button" className="secondary-action" disabled={!registeredDevice || submitting} onClick={testDevice}>发送测试数据</button></div>
+                  {formMessage && <p className="form-message" role="status">{formMessage}</p>}
+                </form>
+                <article className="panel connection-guide"><span className="section-kicker">真实设备配置</span><h3>推送参数</h3><p>在设备厂商平台将数据推送地址设置为本站接口，并确保报文至少携带设备编号和毫秒时间戳。</p><div className="endpoint-rule"><span>地址</span><code>POST /api/telemetry</code></div><div className="endpoint-rule"><span>身份字段</span><code>deviceName</code></div><div className="endpoint-rule"><span>时间字段</span><code>time · UTC毫秒</code></div><div className="endpoint-rule"><span>验证体征</span><code>heartRate + breathRate</code></div></article>
+              </div>
+              <h3 className="subsection-title">协议适配状态</h3>
               <div className="adapter-grid">
                 <Adapter name="雷达 HTTP JSON" detail="心率 / 呼吸 / 体动 / 离床 / 状态" status="已就绪" tone="ready" />
                 <Adapter name="IoT TCP 2.4" detail="注册 / 心跳 / SOS / 定位 / 命令下发" status="待联调" tone="pending" />
                 <Adapter name="4G 健康设备" detail="Protobuf / ECG / RRI / SpO₂" status="待样本" tone="pending" />
               </div>
-              <div className="ingest-grid">
+              <div className="ingest-grid technical-grid">
                 <article className="panel endpoint-panel"><span className="section-kicker">接收端点</span><h3>POST /api/telemetry</h3><p>兼容当前《数据推送》中的设备状态、实时心率呼吸、跌倒、活动量、离床和体动结构。</p><div className="endpoint-rule"><span>幂等键</span><code>deviceName + dataType + time</code></div><div className="endpoint-rule"><span>成功响应</span><code>{`{ "code": 0, "msg": "success" }`}</code></div><div className="endpoint-rule"><span>时间标准</span><code>UTC 毫秒时间戳</code></div></article>
                 <article className="code-panel"><div><span>实时心率呼吸 · 请求示例</span><b>JSON</b></div><pre>{`{
   "deviceName": "CAA231200185",

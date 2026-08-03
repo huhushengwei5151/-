@@ -8,6 +8,13 @@
       "when": 1785726670584,
       "tag": "0000_unknown_living_tribunal",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1785743985162,
+      "tag": "0001_new_abomination",
+      "breakpoints": true
     }
   ]
 }
