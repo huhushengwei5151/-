@@ -5,14 +5,19 @@ import { baselineAlerts, dailyBaseline, datasetTotals, devices, type Device } fr
 
 type View = "overview" | "insights" | "devices" | "alerts" | "ingest" | "replay";
 
-const nav: { key: View; label: string; short: string }[] = [
-  { key: "overview", label: "态势总览", short: "总览" },
-  { key: "insights", label: "数据洞察", short: "洞察" },
-  { key: "devices", label: "设备与住户", short: "设备" },
-  { key: "alerts", label: "告警中心", short: "告警" },
+const primaryNav: { key: View; label: string; short: string }[] = [
+  { key: "overview", label: "护理工作台", short: "工作台" },
+  { key: "devices", label: "长者健康档案", short: "长者" },
+  { key: "alerts", label: "健康事件", short: "事件" },
+  { key: "insights", label: "健康数据分析", short: "分析" },
+];
+
+const supportNav: { key: View; label: string; short: string }[] = [
   { key: "ingest", label: "数据接入", short: "接入" },
   { key: "replay", label: "回放验证", short: "回放" },
 ];
+
+const nav = [...primaryNav, ...supportNav];
 
 function Dot({ tone = "green" }: { tone?: "green" | "amber" | "red" | "blue" }) {
   return <span className={`dot dot-${tone}`} aria-hidden="true" />;
@@ -65,17 +70,24 @@ export default function Dashboard() {
           <span className="brand-symbol"><i /><i /><i /></span>
           <div><strong>安澜</strong><span>智慧看护中台</span></div>
         </div>
-        <nav aria-label="主导航">
-          {nav.map((item) => (
+        <nav aria-label="护理功能导航">
+          <span className="nav-section">护理工作</span>
+          {primaryNav.map((item) => (
             <button key={item.key} className={view === item.key ? "active" : ""} onClick={() => setView(item.key)}>
               <span className={`nav-glyph glyph-${item.key}`} aria-hidden="true" />
               {item.label}
               {item.key === "alerts" && openAlerts.length > 0 && <b>{openAlerts.length}</b>}
             </button>
           ))}
+          <span className="nav-section support">系统支撑</span>
+          {supportNav.map((item) => (
+            <button key={item.key} className={view === item.key ? "active" : ""} onClick={() => setView(item.key)}>
+              <span className={`nav-glyph glyph-${item.key}`} aria-hidden="true" />{item.label}
+            </button>
+          ))}
         </nav>
         <div className="sidebar-foot">
-          <div className="system-health"><Dot /><span>接入服务正常</span></div>
+          <div className="system-health"><Dot /><span>健康数据已更新</span></div>
           <small>数据基线 · 2026-07-26—08-02</small>
         </div>
       </aside>
@@ -83,13 +95,13 @@ export default function Dashboard() {
       <main>
         <header className="topbar">
           <div>
-            <p className="eyebrow">养老机构 · 雷达看护</p>
+            <p className="eyebrow">养老机构 · 当班护理</p>
             <h1>{nav.find((item) => item.key === view)?.label}</h1>
           </div>
           <div className="top-actions">
             <span className="timestamp"><Dot />基线截至 2026-08-02 18:07</span>
             <span className="baseline-chip">脱敏真实数据</span>
-            <button className="avatar" aria-label="当前用户：值班管理员">值</button>
+            <button className="avatar" aria-label="当前用户：值班护理员">护</button>
           </div>
         </header>
 
@@ -98,18 +110,18 @@ export default function Dashboard() {
             <>
               <section className="status-banner">
                 <div>
-                  <span className="section-kicker">真实脱敏基线</span>
-                  <h2>10 台生命雷达均已连接</h2>
-                  <p>当前快照2位长者在床；平台已接入心率、呼吸、血压、体动、在离床、睡眠分段与事件数据。</p>
+                  <span className="section-kicker">今日护理概览 · 脱敏基线</span>
+                  <h2>3位长者需要重点复核</h2>
+                  <p>长者03出现呼吸低值、长者07出现连续心率低值，长者10的健康数据连续性不足；建议当班优先跟进。</p>
                 </div>
                 <div className="banner-time"><span>最后数据</span><strong>18:07:11</strong><small>2026-08-02 · UTC+8</small></div>
               </section>
 
               <section className="metric-grid" aria-label="关键指标">
-                <Metric label="在线设备" value="10 / 10" note="在线率 100%" tone="mint" />
-                <Metric label="生命体征" value="68,302 条" note="7天心率 / 呼吸记录" tone="blue" />
-                <Metric label="业务事件" value="53 条" note="平台、呼吸与心率事件" tone="purple" />
-                <Metric label="分钟完整率" value="46–99%" note="设备间差异需重点验证" tone="orange" />
+                <Metric label="在院长者" value="10 人" note="10份健康档案" tone="mint" />
+                <Metric label="当前在床" value="2 人" note="8人处于离床活动状态" tone="blue" />
+                <Metric label="重点关注" value="3 人" note="2项体征异常 · 1项数据不足" tone="purple" />
+                <Metric label="待跟进事件" value={`${openAlerts.length} 条`} note="确认后进入护理处置" tone="orange" />
               </section>
 
               <section className="dashboard-grid">
@@ -131,7 +143,7 @@ export default function Dashboard() {
                 </article>
 
                 <article className="panel alert-panel">
-                  <div className="panel-head"><div><span className="section-kicker">实时队列</span><h3>待处置告警</h3></div><button className="text-button" onClick={() => setView("alerts")}>查看全部</button></div>
+                  <div className="panel-head"><div><span className="section-kicker">护理优先级</span><h3>重点关注长者</h3></div><button className="text-button" onClick={() => setView("alerts")}>查看全部</button></div>
                   <div className="alert-list">
                     {openAlerts.length === 0 ? <div className="empty-state">当前告警已全部确认</div> : openAlerts.map((alert) => (
                       <button key={alert.id} className="alert-row" onClick={() => setView("alerts")}>
@@ -145,9 +157,9 @@ export default function Dashboard() {
               </section>
 
               <section className="panel roster-panel">
-                <div className="panel-head"><div><span className="section-kicker">在床监护</span><h3>住户实时状态</h3></div><button className="text-button" onClick={() => setView("devices")}>设备明细</button></div>
+                <div className="panel-head"><div><span className="section-kicker">健康快照</span><h3>全部长者当前状态</h3></div><button className="text-button" onClick={() => setView("devices")}>查看健康档案</button></div>
                 <div className="resident-strip">
-                  {devices.slice(0, 5).map((device) => <DeviceCard key={device.id} device={device} />)}
+                  {devices.map((device) => <DeviceCard key={device.id} device={device} />)}
                 </div>
               </section>
             </>
@@ -156,7 +168,7 @@ export default function Dashboard() {
           {view === "insights" && (
             <section className="insights-page">
               <div className="page-intro">
-                <div><span className="section-kicker">可核验数据资产</span><h2>数据覆盖与质量洞察</h2><p>统计结果直接来自附件 SQL 快照；设备号已掩码，住户以序号代替。</p></div>
+                <div><span className="section-kicker">健康数据依据</span><h2>长者群体健康数据分析</h2><p>用于辅助护理判断的7天健康数据基线；住户以序号代替，不提供疾病诊断。</p></div>
                 <span className="source-badge">来源：脱敏 SQL · 7天</span>
               </div>
               <div className="insight-kpis">
@@ -170,7 +182,7 @@ export default function Dashboard() {
 
               <div className="insight-layout">
                 <article className="panel daily-panel">
-                  <div className="panel-head"><div><span className="section-kicker">逐日基线</span><h3>可直接用于回放与验收的统计量</h3></div></div>
+                  <div className="panel-head"><div><span className="section-kicker">群体趋势</span><h3>每日健康与活动概览</h3></div></div>
                   <div className="daily-data-table" role="table" aria-label="7天数据基线">
                     <div className="daily-row daily-head"><span>日期</span><span>生命体征</span><span>心率 / 呼吸</span><span>平均血压</span><span>体动</span><span>在床率</span><span>事件</span></div>
                     {dailyBaseline.map((item) => <div className="daily-row" key={item.date}>
@@ -183,7 +195,7 @@ export default function Dashboard() {
                 </article>
 
                 <article className="panel quality-panel">
-                  <div className="panel-head"><div><span className="section-kicker">验收前检查</span><h3>当前数据边界</h3></div></div>
+                  <div className="panel-head"><div><span className="section-kicker">护理判断边界</span><h3>使用数据前需要注意</h3></div></div>
                   <div className="finding-list">
                     <Finding tone="high" title="设备完整率差异较大" text="7天分钟记录完整率为 46%–99%，低完整率设备应优先进行断网、遮挡和安装位置复核。" />
                     <Finding tone="medium" title="存在重复与长间隔" text="体动表发现 168 个重复时间戳；分钟序列存在 1,302 处超过5分钟的间隔，入库必须启用幂等键。" />
@@ -194,7 +206,7 @@ export default function Dashboard() {
               </div>
 
               <article className="panel coverage-panel">
-                <div className="panel-head"><div><span className="section-kicker">设备覆盖</span><h3>10台设备分钟记录完整率</h3></div><span className="coverage-range">最低 46% · 最高 99%</span></div>
+                <div className="panel-head"><div><span className="section-kicker">档案连续性</span><h3>10位长者健康记录完整率</h3></div><span className="coverage-range">最低 46% · 最高 99%</span></div>
                 <div className="coverage-list">{devices.map((device) => <div className="coverage-row" key={device.id}><span>{device.person}<small>{device.id}</small></span><b><i style={{ width: `${device.quality}%` }} /></b><strong>{device.quality}%</strong><em>{device.records.toLocaleString()}条</em></div>)}</div>
               </article>
             </section>
@@ -202,16 +214,16 @@ export default function Dashboard() {
 
           {view === "devices" && (
             <section className="panel page-panel">
-              <div className="page-intro"><div><span className="section-kicker">设备台账</span><h2>设备、住户与床位映射</h2><p>统一管理10台融合生命雷达，并持续检查数据完整性。</p></div><input className="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索设备、住户或房间" aria-label="搜索设备" /></div>
-              <div className="device-table" role="table" aria-label="设备列表">
-                <div className="table-row table-head" role="row"><span>设备 / 住户</span><span>房间床位</span><span>实时体征</span><span>在离床</span><span>数据质量</span><span>连接状态</span></div>
+              <div className="page-intro"><div><span className="section-kicker">一人一档</span><h2>长者健康档案</h2><p>按长者查看床位、最近体征、活动状态、记录连续性及重点关注事项。</p></div><input className="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索长者、房间或床位" aria-label="搜索长者健康档案" /></div>
+              <div className="device-table" role="table" aria-label="长者健康档案列表">
+                <div className="table-row table-head" role="row"><span>长者</span><span>房间床位</span><span>最近生命体征</span><span>活动状态</span><span>记录完整率</span><span>最后记录</span></div>
                 {filteredDevices.map((device) => (
                   <div className="table-row" role="row" key={device.id}>
-                    <span><strong>{device.person}</strong><small>{device.id}</small></span>
+                    <span><strong>{device.person}</strong><small>健康信息来源 {device.id}</small></span>
                     <span>{device.room}</span><span>心率 {device.heart} · 呼吸 {device.breath}</span>
                     <span><i className={`bed-state ${device.bed === "在床" ? "in" : "out"}`} />{device.bed}</span>
                     <span><b className="quality-bar"><i style={{ width: `${device.quality}%` }} /></b>{device.quality}%<small>{device.records.toLocaleString()}条</small></span>
-                    <span className="online"><Dot />{device.status}<small>{device.lastSeen}</small></span>
+                    <span className="online"><Dot />已记录<small>{device.lastSeen}</small></span>
                   </div>
                 ))}
               </div>
@@ -220,15 +232,15 @@ export default function Dashboard() {
 
           {view === "alerts" && (
             <section className="alerts-page">
-              <div className="page-intro"><div><span className="section-kicker">告警闭环</span><h2>待确认与已处置事件</h2><p>每条告警保留设备、住户、时间、触发值和处置结果。</p></div><div className="filter-chip">今日 · 全部等级</div></div>
+              <div className="page-intro"><div><span className="section-kicker">护理跟进闭环</span><h2>长者健康事件</h2><p>查看异常体征与数据不足，确认后进入当班护理处置流程。</p></div><div className="filter-chip">基线周期 · 全部等级</div></div>
               <div className="alert-cards">
                 {baselineAlerts.map((alert) => {
                   const done = acknowledged.includes(alert.id);
                   return <article className={`alert-card ${done ? "done" : ""}`} key={alert.id}>
                     <div className="alert-card-top"><span className={`severity severity-${alert.level}`}>{alert.level}风险</span><time>2026-{alert.time}</time></div>
                     <h3>{alert.title}</h3><p>{alert.person} · {alert.detail}</p>
-                    <div className="alert-meta"><span>来源：脱敏 SQL 基线</span><span>规则：阈值 / 完整性检查</span></div>
-                    <button disabled={done} onClick={() => setAcknowledged((items) => [...items, alert.id])}>{done ? "已确认处置" : "确认并进入处置"}</button>
+                    <div className="alert-meta"><span>健康数据依据：脱敏 SQL 基线</span><span>提示规则：阈值 / 连续性检查</span></div>
+                    <button disabled={done} onClick={() => setAcknowledged((items) => [...items, alert.id])}>{done ? "已完成护理确认" : "确认并开始护理跟进"}</button>
                   </article>;
                 })}
               </div>
@@ -271,15 +283,16 @@ export default function Dashboard() {
         </div>
       </main>
 
-      <nav className="mobile-nav" aria-label="移动端导航">
-        {nav.map((item) => <button key={item.key} className={view === item.key ? "active" : ""} onClick={() => setView(item.key)}>{item.short}{item.key === "alerts" && openAlerts.length > 0 && <b>{openAlerts.length}</b>}</button>)}
+      <nav className="mobile-nav" aria-label="移动端护理导航">
+        {primaryNav.map((item) => <button key={item.key} className={view === item.key ? "active" : ""} onClick={() => setView(item.key)}>{item.short}{item.key === "alerts" && openAlerts.length > 0 && <b>{openAlerts.length}</b>}</button>)}
       </nav>
     </div>
   );
 }
 
 function DeviceCard({ device }: { device: Device }) {
-  return <article className="resident-card"><div><span className="person-avatar">{device.person.slice(-2)}</span><span><strong>{device.person}</strong><small>{device.room}</small></span></div><p><span><b>{device.heart}</b> 心率</span><span><b>{device.breath}</b> 呼吸</span></p><footer><span><Dot />{device.status}</span><b className={device.bed === "在床" ? "in-bed" : "out-bed"}>{device.bed}</b></footer></article>;
+  const needsReview = device.quality < 60;
+  return <article className={`resident-card ${needsReview ? "needs-review" : ""}`}><div><span className="person-avatar">{device.person.slice(-2)}</span><span><strong>{device.person}</strong><small>{device.room}</small></span></div><p><span><b>{device.heart}</b> 心率</span><span><b>{device.breath}</b> 呼吸</span></p><footer><span><Dot tone={needsReview ? "amber" : "green"} />{needsReview ? "记录需复核" : "记录连续"}</span><b className={device.bed === "在床" ? "in-bed" : "out-bed"}>{device.bed}</b></footer></article>;
 }
 
 function InsightKpi({ label, value, note }: { label: string; value: string; note: string }) {

@@ -10,8 +10,10 @@ test("contains the complete care platform product shell", async () => {
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   assert.match(page, /<Dashboard\s*\/>/);
-  assert.match(dashboard, /10 台生命雷达均已连接/);
-  assert.match(dashboard, /态势总览/);
+  assert.match(dashboard, /3位长者需要重点复核/);
+  assert.match(dashboard, /护理工作台/);
+  assert.match(dashboard, /长者健康档案/);
+  assert.match(dashboard, /健康事件/);
   assert.match(dashboard, /POST \/api\/telemetry/);
   assert.match(dashboard, /7天数据回放任务/);
   assert.match(layout, /安澜智慧看护中台/);

@@ -42,3 +42,6 @@ main { min-width:0; }.topbar { height:88px; background:rgba(255,255,255,.9); bor
 
 @media(max-width:1100px){.insight-kpis{grid-template-columns:repeat(3,1fr)}.insight-layout{grid-template-columns:1fr}}
 @media(max-width:760px){.baseline-chip{display:none}.insight-kpis{grid-template-columns:1fr 1fr}.coverage-list{grid-template-columns:1fr}.coverage-row:nth-child(2){border-top:1px solid #edf1ef}.mobile-nav{grid-template-columns:repeat(6,1fr)}.mobile-nav button{font-size:9px;padding-left:1px;padding-right:1px}}
+
+.nav-section{padding:11px 13px 4px;color:#6f9288;font-size:9px;letter-spacing:1.2px;text-transform:uppercase}.nav-section.support{margin-top:10px;padding-top:16px;border-top:1px solid #29463e}.resident-card.needs-review{border-color:#e9c99f;background:#fffaf3}.resident-card.needs-review .person-avatar{background:#fff0dc;color:#9d6122}
+@media(max-width:760px){.mobile-nav{grid-template-columns:repeat(4,1fr)}.mobile-nav button{font-size:10px}}
