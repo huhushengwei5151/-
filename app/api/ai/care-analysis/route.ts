@@ -18,7 +18,7 @@ function runtimeConfig() {
     baseUrl: runtime.QWEN_BASE_URL,
     accessKey: runtime.AI_WEB_ACCESS_KEY,
     model: runtime.QWEN_MODEL || "qwen3.7-plus",
-    protocol: runtime.QWEN_API_PROTOCOL || (runtime.QWEN_BASE_URL?.includes("/apps/anthropic") ? "anthropic" : "openai"),
+    protocol: runtime.QWEN_API_PROTOCOL || (runtime.QWEN_BASE_URL?.includes("/compatible-mode/") ? "openai" : "anthropic"),
   };
 }
 
