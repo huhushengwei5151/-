@@ -92,6 +92,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [aiConfigured, setAiConfigured] = useState(false);
   const [aiModel, setAiModel] = useState("provider-model");
   const [aiProvider, setAiProvider] = useState("兼容模型服务");
+  const [aiResponseMethod, setAiResponseMethod] = useState("五层专业护理模板");
   const [aiEnvironment, setAiEnvironment] = useState("production");
   const [aiExpiresAt, setAiExpiresAt] = useState<string | null>(null);
   const [aiSessionReady, setAiSessionReady] = useState(false);
@@ -159,6 +160,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
       setAiConfigured(Boolean(result.data?.configured));
       setAiModel(result.data?.model || "provider-model");
       setAiProvider(result.data?.provider || "兼容模型服务");
+      setAiResponseMethod(result.data?.responseMethod || "五层专业护理模板");
       setAiEnvironment(result.data?.environment || "production");
       setAiExpiresAt(result.data?.expiresAt || null);
       setAiSessionReady(Boolean(result.data?.siteSession));
@@ -237,7 +239,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
       }
       setAiResult(result.code === 0 ? result.data.content : `暂时无法生成：${result.msg}`);
       if (result.code === 0) {
-        setAiSources(result.data.sources ?? []); setAiFallback(Boolean(result.data.fallback)); setAiResultProvider(result.data.provider || aiProvider);
+        setAiSources(result.data.sources ?? []); setAiFallback(Boolean(result.data.fallback)); setAiResultProvider(result.data.provider || aiProvider); setAiResponseMethod(result.data.responseMethod || "五层专业护理模板");
         if (aiMode === "quick_qa") {
           const question = String(form.get("question") ?? aiQuestion).trim();
           setAiChatMessages((messages) => [...messages, { role: "user", text: question }, { role: "assistant", text: result.data.content }]);
@@ -565,10 +567,11 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
               <div className="ai-mode-grid" aria-label="赛题2 AI功能">
                 {aiModes.map((mode) => <button key={mode.key} className={aiMode === mode.key ? "active" : ""} onClick={() => selectAiMode(mode.key)}><span>{mode.badge}</span><strong>{mode.title}</strong><small>{mode.subtitle}</small><b>进入使用 →</b></button>)}
               </div>
+              <div className="ai-method-strip" aria-label="AI专业回复流程"><strong>专业回复流程</strong><span>1 事实提取</span><i>→</i><span>2 证据匹配</span><i>→</i><span>3 风险分层</span><i>→</i><span>4 护理行动</span><i>→</i><span>5 安全复核</span><small>仅展示最终结论，不展示内部分析过程</small></div>
               <div className="ai-workspace">
                 <form className="panel ai-task-panel" onSubmit={submitAi}>
                   <input type="hidden" name="task" value={aiTask} /><input type="hidden" name="residentId" value={aiMode === "work_plan" || aiMode === "institution_report" ? "机构全体长者" : aiResident} /><input type="hidden" name="context" value={aiMode === "quick_qa" ? `${aiContext}\n护理员问题：${aiQuestion}` : aiMode === "institution_report" ? `${aiContext}\n报告维度：${institutionPeriod === "week" ? "周报" : "月报"}。${institutionPeriod === "month" ? "当前真实数据仅覆盖7天，必须明确标注数据周期不足，不得外推整月结论。" : "按当前完整7天数据生成本周报告。"}` : aiContext} />
-                  <div className="panel-head"><div><span className="section-kicker">当前任务</span><h3>{aiModes.find((item) => item.key === aiMode)?.title}</h3></div><span className="model-chip">{aiProvider} · {aiModel}</span></div>
+                  <div className="panel-head"><div><span className="section-kicker">当前任务</span><h3>{aiModes.find((item) => item.key === aiMode)?.title}</h3></div><div className="model-stack"><span className="model-chip">{aiProvider} · {aiModel}</span><small>{aiResponseMethod}</small></div></div>
                   {(aiMode === "quick_qa" || aiMode === "personal_report") && <label className="care-field"><span>选择长者</span><select value={aiResident} onChange={(event) => { setAiResident(event.target.value); setAiContext(buildResidentAiContext(event.target.value)); setAiResult(""); }}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label>}
                   {aiMode === "quick_qa" && <><label className="care-field"><span>输入护理问题</span><textarea name="question" rows={5} required value={aiQuestion} onChange={(event) => setAiQuestion(event.target.value)} placeholder="例如：这位长者本班次最需要复核什么？" /></label><div className="question-chips"><button type="button" onClick={() => setAiQuestion("这位长者本班次最需要复核什么？")}>本班次关注</button><button type="button" onClick={() => setAiQuestion("如何理解最近的睡眠和离床数据？")}>睡眠与离床</button><button type="button" onClick={() => setAiQuestion("当前数据有哪些质量问题需要排查？")}>数据质量</button></div></>}
                   {aiMode === "personal_report" && <div className="report-preview"><span className="report-person">{aiResident.slice(-2)}</span><div><strong>{aiResident} · {devices.find((item) => item.person === aiResident)?.room}</strong><p>自动汇总体征、活动、睡眠、健康事件和数据质量，生成可在线查看的个人报告。</p></div><ul><li>最近心率 {devices.find((item) => item.person === aiResident)?.heart} 次/分</li><li>最近呼吸 {devices.find((item) => item.person === aiResident)?.breath} 次/分</li><li>完整率 {devices.find((item) => item.person === aiResident)?.quality}%</li></ul></div>}
@@ -580,7 +583,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                 <article className="panel ai-result ai-care-result">
                   <div className="panel-head"><div><span className="section-kicker">在线结果</span><h3>{aiMode === "quick_qa" ? "AI问答对话" : aiMode === "personal_report" ? "个人健康报告" : aiMode === "work_plan" ? "今日护理计划" : "机构健康报告"}</h3></div>{aiResult && aiMode !== "quick_qa" && <button className="report-export" onClick={exportAiReport}>{aiMode === "work_plan" ? "导出护理建议PDF" : "导出详细PDF"}</button>}</div>
                   {aiResult && aiMode !== "quick_qa" && <p className="pdf-export-hint">导出内容包含数据摘要、知识来源、护理边界和人工复核签字区；在打印窗口选择“另存为PDF”。</p>}
-                  {aiMode === "quick_qa" ? <div className="chat-dialog">{aiChatMessages.map((message, index) => <div className={`chat-message ${message.role}`} key={`${message.role}-${index}`}><span>{message.role === "assistant" ? "AI" : "护"}</span><p>{message.text}</p></div>)}{aiSubmitting && <div className="chat-typing"><i /><i /><i /><span>AI正在整理回答，已等待 {aiElapsed} 秒</span></div>}</div> : aiSubmitting ? <div className="ai-progress" role="status"><span className="ai-progress-orb">AI</span><strong>{aiElapsed < 8 ? "正在检索与当前任务最相关的护理知识" : aiElapsed < 30 ? "模型正在生成结构化结果" : "完整健康上下文需要更长处理时间"}</strong><p>已等待 {aiElapsed} 秒，数据与当前选择都会保留。</p><div><i style={{ width: `${Math.min(92, 12 + aiElapsed * 2)}%` }} /></div><small>健康数据 → 护理知识 → 结构化结果</small></div> : aiResult ? <>{aiResultProvider && <div className={`ai-result-meta ${aiFallback ? "fallback" : "ready"}`}><Dot tone={aiFallback ? "amber" : "green"} /><span><strong>{aiFallback ? "已启用本地RAG兜底" : "AI生成完成"}</strong><small>{aiFallback ? "当前结果可先用于人工复核，也可重新生成。" : `${aiResultProvider} · 已结合真实数据与检索来源`}</small></span></div>}<div className="ai-output">{aiResult}</div></> : <div className="ai-empty"><span>AI</span><strong>准备生成</strong><p>左侧已自动准备所需健康数据，点击生成即可，无需填写复杂参数。</p></div>}
+                  {aiMode === "quick_qa" ? <div className="chat-dialog">{aiChatMessages.map((message, index) => <div className={`chat-message ${message.role}`} key={`${message.role}-${index}`}><span>{message.role === "assistant" ? "AI" : "护"}</span><p>{message.text}</p></div>)}{aiSubmitting && <div className="chat-typing"><i /><i /><i /><span>AI正在整理回答，已等待 {aiElapsed} 秒</span></div>}</div> : aiSubmitting ? <div className="ai-progress" role="status"><span className="ai-progress-orb">AI</span><strong>{aiElapsed < 8 ? "正在提取事实并匹配护理证据" : aiElapsed < 30 ? "正在分层生成专业护理结果" : "正在完成安全复核与格式整理"}</strong><p>已等待 {aiElapsed} 秒，数据与当前选择都会保留。</p><div><i style={{ width: `${Math.min(92, 12 + aiElapsed * 2)}%` }} /></div><small>事实 → 证据 → 风险 → 行动 → 安全复核</small></div> : aiResult ? <>{aiResultProvider && <div className={`ai-result-meta ${aiFallback ? "fallback" : "ready"}`}><Dot tone={aiFallback ? "amber" : "green"} /><span><strong>{aiFallback ? "已启用本地RAG兜底" : "专业分层结果已生成"}</strong><small>{aiFallback ? "当前结果可先用于人工复核，也可重新生成。" : `${aiResultProvider} · ${aiResponseMethod}`}</small></span></div>}<div className="ai-output">{aiResult}</div></> : <div className="ai-empty"><span>AI</span><strong>准备生成</strong><p>左侧已自动准备所需健康数据，点击生成即可，无需填写复杂参数。</p></div>}
                   {aiMode !== "quick_qa" && aiSources.length > 0 && <div className="ai-source-list"><strong>本次检索来源</strong>{aiSources.map((source) => <div key={`${source.ref}-${source.source}-${source.locator}`}><b>[{source.ref}]</b><span>{source.source}<small>{source.locator} · {source.title}</small></span></div>)}</div>}
                   <div className="ai-boundary"><strong>护理使用边界</strong><p>AI用于信息整理、报告解读和工作计划辅助，不提供疾病诊断、用药调整或紧急处置替代。</p></div>
                 </article>

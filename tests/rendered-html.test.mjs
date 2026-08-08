@@ -69,7 +69,7 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /不得进行疾病诊断/);
   assert.match(aiApi, /50000/);
   assert.match(aiApi, /本地RAG兜底/);
-  assert.match(aiApi, /max_tokens: 1200/);
+  assert.match(aiApi, /max_tokens: 1500/);
   assert.match(aiApi, /离床只是雷达上报的床位状态/);
   assert.match(aiApi, /生命雷达是非接触设备/);
   assert.match(aiApi, /不得判断个体或群体“正常”“稳定”“处于范围内”“严重”/);
@@ -78,6 +78,13 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /UNSUPPORTED_GROUP_STATUS/);
   assert.match(aiApi, /UNSUPPORTED_PATHOLOGY/);
   assert.match(aiApi, /本地RAG安全兜底/);
+  assert.match(aiApi, /care-professional-v3/);
+  assert.match(aiApi, /固定分层工作流/);
+  assert.match(aiApi, /第1层事实提取/);
+  assert.match(aiApi, /第5层安全质控/);
+  assert.match(aiApi, /不得输出思维链/);
+  assert.match(aiApi, /outputContracts/);
+  assert.match(aiApi, /temperature: 0\.1/);
   assert.match(aiValidationApi, /evaluateRag/);
   assert.match(aiEvaluation, /跌倒与离床/);
   assert.match(aiEvaluation, /睡眠与夜间体动/);
@@ -132,6 +139,9 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /work_plan/);
   assert.match(aiApi, /institution_report/);
   assert.match(dashboard, /正在检索护理知识/);
+  assert.match(dashboard, /专业回复流程/);
+  assert.match(dashboard, /事实 → 证据 → 风险 → 行动 → 安全复核/);
+  assert.match(dashboard, /专业分层结果已生成/);
   assert.match(dashboard, /已启用本地RAG兜底/);
   assert.match(layout, /安澜智慧看护中台/);
   assert.doesNotMatch(`${page}${dashboard}${layout}${packageJson}`, /codex-preview|Building your site|react-loading-skeleton/);
