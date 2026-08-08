@@ -65,8 +65,11 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /\/v1\/messages/);
   assert.match(aiApi, /x-api-key/);
   assert.match(aiApi, /retrieveKnowledge/);
-  assert.match(aiApi, /sources:/);
+  assert.match(aiApi, /const sources = sourceList/);
   assert.match(aiApi, /不得进行疾病诊断/);
+  assert.match(aiApi, /50000/);
+  assert.match(aiApi, /本地RAG兜底/);
+  assert.match(aiApi, /max_tokens: 1200/);
   assert.match(aiValidationApi, /evaluateRag/);
   assert.match(aiEvaluation, /跌倒与离床/);
   assert.match(aiEvaluation, /睡眠与夜间体动/);
@@ -99,6 +102,8 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /AI生成当班摘要/);
   assert.match(dashboard, /AI解读7天数据/);
   assert.match(dashboard, /AI复核此事件/);
+  assert.match(dashboard, /正在检索护理知识/);
+  assert.match(dashboard, /已启用本地RAG兜底/);
   assert.match(layout, /安澜智慧看护中台/);
   assert.doesNotMatch(`${page}${dashboard}${layout}${packageJson}`, /codex-preview|Building your site|react-loading-skeleton/);
 });

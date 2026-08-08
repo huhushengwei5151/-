@@ -33,6 +33,15 @@ function endpoint(baseUrl: string, protocol: string) {
   return base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
 }
 
+function sourceList(evidence: ReturnType<typeof retrieveKnowledge>) {
+  return evidence.map((item, index) => ({ ref: `来源${index + 1}`, source: item.source, locator: item.locator, title: item.title }));
+}
+
+function fallbackContent(input: CareRequest, context: string, evidence: ReturnType<typeof retrieveKnowledge>) {
+  const references = evidence.slice(0, 4).map((item, index) => `- [来源${index + 1}] ${item.source}｜${item.locator}｜${item.title}`).join("\n");
+  return `生成状态\n上游AI模型未在等待窗口内返回。以下为本地RAG兜底复核单，不是模型生成的健康结论。\n\n1. 复核对象\n${input.residentId?.trim() || "未指定对象"}\n\n2. 住户原始数据\n${context}\n\n3. 护理员可执行动作\n- 核对原始记录的对象、设备、时间和值，区分真实健康事件和数据质量问题。\n- 现场观察长者当前状态，并将人工复核结果写入护理记录。\n- 若现场发现高风险情况，立即执行机构既定应急流程并联系医护人员。\n- 若设备数据与现场情况不一致，记录差异并转交系统工程端检查安装、遮挡、断传或补传。\n\n4. 数据边界\n仅依据页面提交的住户数据和本地知识检索生成；不提供疾病诊断、用药调整或紧急处置替代。建议稍后点击“重新生成”获取完整模型结果。\n\n5. 本次检索来源\n${references}`;
+}
+
 export async function GET() {
   const config = runtimeConfig();
   return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), model: config.model, protocol: config.protocol, provider: config.provider, environment: config.environment, expiresAt: config.expiresAt, rag: knowledgeStats(), retrievalValidation: evaluateRag(), supportedProviders: ["Anthropic兼容", "OpenAI兼容", "阿里云百炼", "其他兼容网关"] } });
@@ -59,16 +68,18 @@ export async function POST(request: Request) {
     return Response.json({ code: 2004, msg: "健康数据与护理上下文长度需为10至12000字符", data: null }, { status: 422 });
   }
 
+  const startedAt = Date.now();
+  const evidence = retrieveKnowledge(`${taskLabels[task]} ${input.residentId || ""} ${context}`, 6);
+  const sources = sourceList(evidence);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), 50000);
   try {
-    const evidence = retrieveKnowledge(`${taskLabels[task]} ${input.residentId || ""} ${context}`, 8);
-    const evidenceText = evidence.map((item, index) => `[来源${index + 1}] ${item.source}｜${item.locator}｜${item.title}\n${item.text}`).join("\n\n");
-    const system = `你是养老机构护理员的AI信息整理助手。只能依据住户数据和检索资料作答，不得补造事实。\n输出结构：1.健康结论；2.数据证据；3.按高/中/低排序的护理行动（明确建议执行时机、动作、观察项和升级条件）；4.需要人工复核；5.数据局限；6.参考知识。\n住户上下文里的数值、时间和事件必须标记为[住户数据]，不得错标为[来源N]；知识库规则才使用[来源N]。输入没有提及的事件，不得声称“没有发生”。输出中的每个数字、比例、时刻和阈值必须已出现在住户上下文或检索资料中；来自检索资料时必须在同一句引用[来源N]。不得以“例如”“如”等方式新造数字、巡视频次、固定时刻、医学阈值、设备指示含义、期限或机构制度。没有住户输入或知识来源支持时，不得判断数值“正常”。建议执行时机只能使用“立即”“本班次”“下次巡查”等无数字相对表述；没有依据的升级阈值统一写“按机构既定流程”。必须区分已知事实、合理推测和建议，不得把推测写成事实。不得把知识库的一般规则冒充为该住户已发生的事实。不得进行疾病诊断，不得建议护理员启动、停用、调整或评估药物方案，不得替代紧急处置；涉及医疗判断时只能建议联系医护人员。发现跌倒、意识异常、持续严重生命体征异常等情况，应提示立即执行机构应急流程并联系医护人员。`;
+    const evidenceText = evidence.map((item, index) => `[来源${index + 1}] ${item.source}｜${item.locator}｜${item.title}\n${item.text.slice(0, 900)}`).join("\n\n");
+    const system = `你是养老机构护理员的AI信息整理助手。只能依据住户数据和检索资料作答，不得补造事实。全文控制在900个中文字符以内，优先给出简洁、可执行的复核清单。\n输出结构：1.健康结论；2.数据证据；3.按高/中/低排序的护理行动（明确建议执行时机、动作、观察项和升级条件）；4.需要人工复核；5.数据局限；6.参考知识。\n住户上下文里的数值、时间和事件必须标记为[住户数据]，不得错标为[来源N]；知识库规则才使用[来源N]。输入没有提及的事件，不得声称“没有发生”，也不得自行引入病史、药物、血氧、症状或其他监测指标。输出中的每个数字、比例、时刻和阈值必须已出现在住户上下文或检索资料中；来自检索资料时必须在同一句引用[来源N]。不得以“例如”“如”等方式新造数字、巡视频次、固定时刻、医学阈值、设备指示含义、期限或机构制度。没有住户输入或知识来源支持时，不得判断数值“正常”“严重”或推断疾病原因。建议执行时机只能使用“立即”“本班次”“下次巡查”等无数字相对表述；没有依据的升级阈值统一写“按机构既定流程”。必须区分已知事实、合理推测和建议，不得把推测写成事实。不得把知识库的一般规则冒充为该住户已发生的事实。不得进行疾病诊断，不得建议护理员启动、停用、调整或评估药物方案，不得替代紧急处置；涉及医疗判断时只能建议联系医护人员。发现跌倒、意识异常、持续严重生命体征异常等情况，应提示立即执行机构应急流程并联系医护人员。`;
     const user = `任务：${taskLabels[task]}\n对象：${input.residentId?.trim() || "未指定"}\n\n【住户健康数据与护理上下文】\n${context}\n\n【检索到的护理知识】\n${evidenceText}`;
     const targetEndpoint = endpoint(config.baseUrl, config.protocol);
     const requestBody = config.protocol === "anthropic" ? {
-      model: config.model, max_tokens: 1800, temperature: 0.2, thinking: { type: "disabled" }, system, messages: [{ role: "user", content: user }],
+      model: config.model, max_tokens: 1200, temperature: 0.2, thinking: { type: "disabled" }, system, messages: [{ role: "user", content: user }],
     } : {
       model: config.model, temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: user }],
     };
@@ -84,10 +95,11 @@ export async function POST(request: Request) {
     }
     const content = config.protocol === "anthropic" ? payload.content?.find((item) => item.type === "text")?.text : payload.choices?.[0]?.message?.content;
     if (!content) return Response.json({ code: 2501, msg: "AI模型未返回可用文本", data: null }, { status: 502 });
-    return Response.json({ code: 0, msg: "success", data: { content, provider: config.provider, model: config.model, protocol: config.protocol, requestId: payload.id || null, sources: evidence.map((item, index) => ({ ref: `来源${index + 1}`, source: item.source, locator: item.locator, title: item.title })) } });
+    return Response.json({ code: 0, msg: "success", data: { content, provider: config.provider, model: config.model, protocol: config.protocol, requestId: payload.id || null, sources, fallback: false, elapsedMs: Date.now() - startedAt } }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "AbortError";
-    return Response.json({ code: timedOut ? 2502 : 2500, msg: timedOut ? "AI模型调用超时" : "AI模型调用异常", data: null }, { status: 502 });
+    if (timedOut) return Response.json({ code: 0, msg: "AI timeout; local RAG fallback returned", data: { content: fallbackContent(input, context, evidence), provider: "本地RAG兜底", model: config.model, protocol: "local-rag", requestId: null, sources, fallback: true, elapsedMs: Date.now() - startedAt } }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ code: 2500, msg: "AI模型调用异常，请稍后重试", data: null }, { status: 502 });
   } finally {
     clearTimeout(timer);
   }

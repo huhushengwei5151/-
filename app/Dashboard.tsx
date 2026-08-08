@@ -88,6 +88,10 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [aiAccessKey, setAiAccessKey] = useState(() => typeof window === "undefined" ? "" : window.sessionStorage.getItem("anlan-ai-test-access") || "");
   const [aiResult, setAiResult] = useState("");
   const [aiTask, setAiTask] = useState("risk_summary");
+  const [aiSubmitting, setAiSubmitting] = useState(false);
+  const [aiElapsed, setAiElapsed] = useState(0);
+  const [aiFallback, setAiFallback] = useState(false);
+  const [aiResultProvider, setAiResultProvider] = useState("");
   const [aiResident, setAiResident] = useState(devices[2]?.person ?? devices[0].person);
   const [aiContext, setAiContext] = useState(buildResidentAiContext(devices[2]?.person ?? devices[0].person));
   const [aiSources, setAiSources] = useState<Array<{ ref: string; source: string; locator: string; title: string }>>([]);
@@ -149,6 +153,12 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     }).catch(() => setAiConfigured(false));
   }, [view]);
 
+  useEffect(() => {
+    if (!aiSubmitting) return;
+    const timer = window.setInterval(() => setAiElapsed((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [aiSubmitting]);
+
   async function submitResident(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -193,20 +203,27 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
 
   async function submitAi(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmitting(true);
+    setAiSubmitting(true); setAiElapsed(0); setAiFallback(false); setAiResultProvider("");
     setAiResult(""); setAiSources([]);
     const form = new FormData(event.currentTarget);
-    const response = await fetch("/api/ai/care-analysis", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-ai-access-key": String(form.get("accessKey") ?? "") },
-      body: JSON.stringify({ task: form.get("task"), residentId: form.get("residentId"), context: form.get("context") }),
-    });
-    const result = await response.json();
-    setSubmitting(false);
-    setAiResult(result.code === 0 ? result.data.content : `暂时无法生成：${result.msg}`);
-    if (result.code === 0) {
-      setAiSources(result.data.sources ?? []);
-      window.sessionStorage.setItem("anlan-ai-test-access", String(form.get("accessKey") ?? ""));
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 65000);
+    try {
+      const response = await fetch("/api/ai/care-analysis", {
+        method: "POST", signal: controller.signal,
+        headers: { "content-type": "application/json", "x-ai-access-key": String(form.get("accessKey") ?? "") },
+        body: JSON.stringify({ task: form.get("task"), residentId: form.get("residentId"), context: form.get("context") }),
+      });
+      const result = await response.json();
+      setAiResult(result.code === 0 ? result.data.content : `暂时无法生成：${result.msg}`);
+      if (result.code === 0) {
+        setAiSources(result.data.sources ?? []); setAiFallback(Boolean(result.data.fallback)); setAiResultProvider(result.data.provider || aiProvider);
+        window.sessionStorage.setItem("anlan-ai-test-access", String(form.get("accessKey") ?? ""));
+      }
+    } catch (error) {
+      setAiResult(error instanceof Error && error.name === "AbortError" ? "请求等待时间过长，请点击下方按钮重新生成；已填写的健康上下文不会丢失。" : "网络连接中断，请检查网络后重新生成；已填写的健康上下文不会丢失。");
+    } finally {
+      window.clearTimeout(timer); setAiSubmitting(false);
     }
   }
 
@@ -217,6 +234,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     setAiContext(extra || buildResidentAiContext(selected));
     setAiResult("");
     setAiSources([]);
+    setAiFallback(false); setAiResultProvider("");
     setView("ai");
   }
 
@@ -489,12 +507,12 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                     <label className="form-wide"><span>健康数据与护理上下文 *</span><textarea name="context" rows={11} required value={aiContext} onChange={(event) => setAiContext(event.target.value)} /></label>
                     <label className="form-wide"><span>测试访问码 *</span><input name="accessKey" type="password" required autoComplete="off" value={aiAccessKey} onChange={(event) => setAiAccessKey(event.target.value)} placeholder="首次输入成功后，本浏览器标签页会自动记住" /><small>这是网站测试访问码，不是模型API Key；仅保存在当前浏览器标签页。</small></label>
                   </div>
-                  <button className="primary-action" disabled={submitting || !aiConfigured}>{submitting ? "AI分析中…" : aiConfigured ? "生成护理建议" : "等待配置合规模型服务"}</button>
+                  <button className="primary-action" disabled={aiSubmitting || !aiConfigured}>{aiSubmitting ? (aiElapsed < 8 ? "正在检索护理知识…" : aiElapsed < 30 ? "AI正在生成建议…" : "正在完成安全整理…") : aiResult ? "重新生成护理建议" : aiConfigured ? "生成护理建议" : "等待配置合规模型服务"}</button>
                   {!aiConfigured && <p className="form-message">检索与双协议适配已完成。配置 AI_API_KEY、AI_BASE_URL、AI_MODEL、AI_API_PROTOCOL 和 AI_WEB_ACCESS_KEY 后即可接入百炼、Anthropic、OpenAI 或其他兼容服务。</p>}
                 </form>
                 <article className="panel ai-result">
                   <div className="panel-head"><div><span className="section-kicker">结构化输出</span><h3>护理辅助结果</h3></div></div>
-                  {aiResult ? <><div className="ai-output">{aiResult}</div>{aiSources.length > 0 && <div className="ai-source-list"><strong>本次检索来源</strong>{aiSources.map((source) => <div key={`${source.ref}-${source.source}-${source.locator}`}><b>[{source.ref}]</b><span>{source.source}<small>{source.locator} · {source.title}</small></span></div>)}</div>}</> : <div className="ai-empty"><span>AI</span><strong>尚未生成结果</strong><p>系统将先从护理规范、评估量表、岗位流程、告警场景和雷达操作文档中检索，再让模型基于住户数据生成带来源的建议。</p></div>}
+                  {aiSubmitting ? <div className="ai-progress" role="status"><span className="ai-progress-orb">AI</span><strong>{aiElapsed < 8 ? "正在检索与当前任务最相关的护理知识" : aiElapsed < 30 ? "模型正在生成结构化护理建议" : "完整健康上下文需要更长处理时间"}</strong><p>已等待 {aiElapsed} 秒。通常约20–40秒；您可以留在当前页面，健康上下文不会丢失。</p><div><i style={{ width: `${Math.min(92, 12 + aiElapsed * 2)}%` }} /></div><small>知识检索 → 模型生成 → 安全边界整理</small></div> : aiResult ? <>{aiResultProvider && <div className={`ai-result-meta ${aiFallback ? "fallback" : "ready"}`}><Dot tone={aiFallback ? "amber" : "green"} /><span><strong>{aiFallback ? "已启用本地RAG兜底" : "AI生成完成"}</strong><small>{aiFallback ? "上游响应较慢；当前结果可先用于人工复核，也可重新生成。" : `${aiResultProvider} · 已结合住户数据与检索来源`}</small></span></div>}<div className="ai-output">{aiResult}</div>{aiSources.length > 0 && <div className="ai-source-list"><strong>本次检索来源</strong>{aiSources.map((source) => <div key={`${source.ref}-${source.source}-${source.locator}`}><b>[{source.ref}]</b><span>{source.source}<small>{source.locator} · {source.title}</small></span></div>)}</div>}</> : <div className="ai-empty"><span>AI</span><strong>选择任务后生成结果</strong><p>系统会先检索护理规范、评估量表、岗位流程和雷达操作文档，再结合当前长者数据生成带来源的建议。</p></div>}
                   <div className="ai-boundary"><strong>使用边界</strong><p>输出用于护理信息整理和复核，不提供疾病诊断、用药调整或紧急处置替代；发现高风险情况仍应执行机构既定应急流程。</p></div>
                 </article>
               </div>
