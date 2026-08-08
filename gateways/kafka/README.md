@@ -9,7 +9,7 @@ export KAFKA_GROUP_ID='anlan-care-events-v1'
 export KAFKA_SSL='true'
 export KAFKA_USERNAME='...'
 export KAFKA_PASSWORD='...'
-export INTEGRATION_PUSH_URL='https://racobit.pianobuddy.site/api/v1/integration/events'
+export INTEGRATION_PUSH_URL='https://anlan-care-platform.tcbfdtzhxrsfg.chatgpt.site/api/v1/integration/events'
 export INTEGRATION_PUSH_KEY='...'
 node gateways/kafka/consumer.mjs
 ```

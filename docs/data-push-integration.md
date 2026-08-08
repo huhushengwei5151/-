@@ -8,7 +8,7 @@
 
 ## 数据方 HTTP 兼容入口
 
-- 地址：`POST https://racobit.pianobuddy.site/api/v1/integration/events`
+- 当前可达地址：`POST https://anlan-care-platform.tcbfdtzhxrsfg.chatgpt.site/api/v1/integration/events`
 - 端口：HTTPS 443
 - 请求头：`Content-Type: application/json`、`X-Integration-Key: <独立推送密钥>`；推荐额外传 `X-Message-Id`。
 - 支持数据推送 PDF 中的状态、心率呼吸、跌倒、活动量、离回床、体动、睡眠七类扁平 JSON。
@@ -17,6 +17,8 @@
 - 通过消息号或报文摘要幂等，支持迟到/乱序标记，异常体征和跌倒可生成护理告警。
 
 正式的 `/api/v1/telemetry` HMAC 信封接口继续保留。兼容入口用于当前数据中心扁平协议，两者在内部汇合为标准事件。
+
+数据方提出的 `https://racobit.pianobuddy.site/api/v1/integration/events` 当前属于另一套服务并返回 401，尚未绑定到本平台。若必须使用该域名，需要域名持有方将其反向代理到上述当前可达地址，或完成自定义域名的 DNS/证书绑定。
 
 ## Kafka 网关
 
