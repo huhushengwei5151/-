@@ -33,6 +33,31 @@ function endpoint(baseUrl: string, protocol: string) {
   return base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
 }
 
+function toHex(buffer: ArrayBuffer) {
+  return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function signSiteSession(accessKey: string, expires: number) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(accessKey), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toHex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`anlan-ai-site-session-v1.${expires}`)));
+}
+
+function safeEqual(left: string, right: string) {
+  if (left.length !== right.length) return false;
+  let mismatch = 0;
+  for (let index = 0; index < left.length; index += 1) mismatch |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  return mismatch === 0;
+}
+
+async function hasSiteSession(request: Request, accessKey: string) {
+  const cookie = request.headers.get("cookie")?.split(";").map((item) => item.trim()).find((item) => item.startsWith("anlan_ai_session="))?.slice("anlan_ai_session=".length);
+  if (!cookie) return false;
+  const [expiresText, signature] = cookie.split(".");
+  const expires = Number(expiresText);
+  if (!Number.isSafeInteger(expires) || expires <= Math.floor(Date.now() / 1000) || !signature) return false;
+  return safeEqual(signature, await signSiteSession(accessKey, expires));
+}
+
 function sourceList(evidence: ReturnType<typeof retrieveKnowledge>) {
   return evidence.map((item, index) => ({ ref: `来源${index + 1}`, source: item.source, locator: item.locator, title: item.title }));
 }
@@ -44,7 +69,9 @@ function fallbackContent(input: CareRequest, context: string, evidence: ReturnTy
 
 export async function GET() {
   const config = runtimeConfig();
-  return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), model: config.model, protocol: config.protocol, provider: config.provider, environment: config.environment, expiresAt: config.expiresAt, rag: knowledgeStats(), retrievalValidation: evaluateRag(), supportedProviders: ["Anthropic兼容", "OpenAI兼容", "阿里云百炼", "其他兼容网关"] } });
+  const expires = Math.floor(Date.now() / 1000) + 43200;
+  const session = config.accessKey ? `${expires}.${await signSiteSession(config.accessKey, expires)}` : "";
+  return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), siteSession: Boolean(session), model: config.model, protocol: config.protocol, provider: config.provider, environment: config.environment, expiresAt: config.expiresAt, rag: knowledgeStats(), retrievalValidation: evaluateRag(), supportedProviders: ["Anthropic兼容", "OpenAI兼容", "阿里云百炼", "其他兼容网关"] } }, session ? { headers: { "set-cookie": `anlan_ai_session=${session}; Path=/api/ai; HttpOnly; Secure; SameSite=Strict; Max-Age=43200`, "cache-control": "no-store" } } : undefined);
 }
 
 export async function POST(request: Request) {
@@ -52,8 +79,9 @@ export async function POST(request: Request) {
   if (!config.apiKey || !config.baseUrl || !config.accessKey) {
     return Response.json({ code: 2001, msg: "AI模型服务尚未配置完整", data: null }, { status: 503 });
   }
-  if (request.headers.get("x-ai-access-key") !== config.accessKey) {
-    return Response.json({ code: 2002, msg: "AI访问码无效", data: null }, { status: 401 });
+  const headerAuthorized = request.headers.get("x-ai-access-key") === config.accessKey;
+  if (!headerAuthorized && !await hasSiteSession(request, config.accessKey)) {
+    return Response.json({ code: 2002, msg: "AI站点会话无效，请刷新页面后重试", data: null }, { status: 401 });
   }
 
   let input: CareRequest;

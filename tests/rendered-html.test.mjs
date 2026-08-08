@@ -79,11 +79,11 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /厂商无关AI/);
   assert.match(dashboard, /RAG检索实测/);
   assert.match(dashboard, /测试环境 · 已内置服务端模型凭证/);
-  assert.match(dashboard, /sessionStorage/);
-  assert.match(dashboard, /localStorage/);
-  assert.match(dashboard, /访问码不正确或已更换/);
-  assert.match(dashboard, /不要填写以 sk- 开头的模型 API Key/);
-  assert.match(dashboard, /可跨标签页使用/);
+  assert.match(dashboard, /本站AI测试会话已自动启用/);
+  assert.match(dashboard, /无需输入访问码/);
+  assert.match(aiApi, /anlan_ai_session/);
+  assert.match(aiApi, /HttpOnly; Secure; SameSite=Strict/);
+  assert.match(aiApi, /signSiteSession/);
   assert.match(baseline, /sleepMinutes/);
   assert.match(ragCode, /knowledgeStats/);
   const knowledge = JSON.parse(ragJson);

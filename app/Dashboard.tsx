@@ -85,9 +85,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [aiProvider, setAiProvider] = useState("兼容模型服务");
   const [aiEnvironment, setAiEnvironment] = useState("production");
   const [aiExpiresAt, setAiExpiresAt] = useState<string | null>(null);
-  const [aiAccessKey, setAiAccessKey] = useState(() => typeof window === "undefined" ? "" : window.localStorage.getItem("anlan-ai-test-access") || window.sessionStorage.getItem("anlan-ai-test-access") || "");
-  const [aiAccessError, setAiAccessError] = useState("");
-  const [aiShowAccess, setAiShowAccess] = useState(false);
+  const [aiSessionReady, setAiSessionReady] = useState(false);
   const [aiResult, setAiResult] = useState("");
   const [aiTask, setAiTask] = useState("risk_summary");
   const [aiSubmitting, setAiSubmitting] = useState(false);
@@ -150,9 +148,10 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
       setAiProvider(result.data?.provider || "兼容模型服务");
       setAiEnvironment(result.data?.environment || "production");
       setAiExpiresAt(result.data?.expiresAt || null);
+      setAiSessionReady(Boolean(result.data?.siteSession));
       setRagStats(result.data?.rag || { chunks: 0, sources: 0, characters: 0 });
       setRagValidation(result.data?.retrievalValidation || { passed: 0, total: 5, rate: 0 });
-    }).catch(() => setAiConfigured(false));
+    }).catch(() => { setAiConfigured(false); setAiSessionReady(false); });
   }, [view]);
 
   useEffect(() => {
@@ -206,31 +205,26 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   async function submitAi(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const accessCode = String(form.get("accessKey") ?? "").trim();
-    if (accessCode.startsWith("sk-") || accessCode.length < 20) {
-      setAiAccessError("请输入网站测试访问码，不要填写以 sk- 开头的模型 API Key。当前测试访问码为24位字符。");
-      return;
-    }
     setAiSubmitting(true); setAiElapsed(0); setAiFallback(false); setAiResultProvider("");
-    setAiResult(""); setAiSources([]); setAiAccessError("");
+    setAiResult(""); setAiSources([]);
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 65000);
     try {
       const response = await fetch("/api/ai/care-analysis", {
         method: "POST", signal: controller.signal,
-        headers: { "content-type": "application/json", "x-ai-access-key": accessCode },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({ task: form.get("task"), residentId: form.get("residentId"), context: form.get("context") }),
       });
       const result = await response.json();
       if (result.code === 2002) {
-        window.localStorage.removeItem("anlan-ai-test-access"); window.sessionStorage.removeItem("anlan-ai-test-access");
-        setAiAccessKey(""); setAiAccessError("访问码不正确或已更换，请重新输入网站测试访问码。它不是模型 API Key。");
+        setAiSessionReady(false);
+        await fetch("/api/ai/care-analysis", { cache: "no-store" }).then((item) => item.json()).then((sessionResult) => setAiSessionReady(Boolean(sessionResult.data?.siteSession))).catch(() => setAiSessionReady(false));
+        setAiResult("本站AI测试会话已自动刷新，请点击“重新生成护理建议”。");
         return;
       }
       setAiResult(result.code === 0 ? result.data.content : `暂时无法生成：${result.msg}`);
       if (result.code === 0) {
         setAiSources(result.data.sources ?? []); setAiFallback(Boolean(result.data.fallback)); setAiResultProvider(result.data.provider || aiProvider);
-        window.localStorage.setItem("anlan-ai-test-access", accessCode); window.sessionStorage.removeItem("anlan-ai-test-access");
       }
     } catch (error) {
       setAiResult(error instanceof Error && error.name === "AbortError" ? "请求等待时间过长，请点击下方按钮重新生成；已填写的健康上下文不会丢失。" : "网络连接中断，请检查网络后重新生成；已填写的健康上下文不会丢失。");
@@ -517,9 +511,9 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                     <label><span>分析对象</span><select name="residentId" value={aiResident} onChange={(event) => { setAiResident(event.target.value); setAiContext(buildResidentAiContext(event.target.value)); }}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label>
                     <label><span>任务类型</span><select name="task" value={aiTask} onChange={(event) => setAiTask(event.target.value)}><option value="daily_report">当日护理摘要</option><option value="weekly_report">7天趋势小结</option><option value="risk_summary">风险复核清单</option><option value="care_plan">护理行动建议</option></select></label>
                     <label className="form-wide"><span>健康数据与护理上下文 *</span><textarea name="context" rows={11} required value={aiContext} onChange={(event) => setAiContext(event.target.value)} /></label>
-                    <label className="form-wide"><span>网站测试访问码 *</span><div className={`access-input ${aiAccessError ? "has-error" : ""}`}><input name="accessKey" type={aiShowAccess ? "text" : "password"} required autoComplete="off" value={aiAccessKey} onChange={(event) => { setAiAccessKey(event.target.value); setAiAccessError(""); }} placeholder="请输入24位网站测试访问码" aria-invalid={Boolean(aiAccessError)} aria-describedby="ai-access-help" /><button type="button" onClick={() => setAiShowAccess((value) => !value)}>{aiShowAccess ? "隐藏" : "显示"}</button></div><small id="ai-access-help">不是以 sk- 开头的模型API Key；验证成功后会安全地记在本浏览器，可跨标签页使用。</small>{aiAccessError && <strong className="access-error" role="alert">{aiAccessError}</strong>}</label>
+                    <div className="form-wide ai-bound-access"><span className="bound-icon"><Dot tone={aiSessionReady ? "green" : "amber"} /></span><span><strong>{aiSessionReady ? "本站AI测试会话已自动启用" : "正在建立本站AI测试会话"}</strong><small>无需输入访问码；测试访问码和模型API Key均只保留在服务端，不会发送到浏览器。</small></span></div>
                   </div>
-                  <button className="primary-action" disabled={aiSubmitting || !aiConfigured}>{aiSubmitting ? (aiElapsed < 8 ? "正在检索护理知识…" : aiElapsed < 30 ? "AI正在生成建议…" : "正在完成安全整理…") : aiResult ? "重新生成护理建议" : aiConfigured ? "生成护理建议" : "等待配置合规模型服务"}</button>
+                  <button className="primary-action" disabled={aiSubmitting || !aiConfigured || !aiSessionReady}>{aiSubmitting ? (aiElapsed < 8 ? "正在检索护理知识…" : aiElapsed < 30 ? "AI正在生成建议…" : "正在完成安全整理…") : !aiSessionReady ? "正在启用本站AI测试会话…" : aiResult ? "重新生成护理建议" : aiConfigured ? "生成护理建议" : "等待配置合规模型服务"}</button>
                   {!aiConfigured && <p className="form-message">检索与双协议适配已完成。配置 AI_API_KEY、AI_BASE_URL、AI_MODEL、AI_API_PROTOCOL 和 AI_WEB_ACCESS_KEY 后即可接入百炼、Anthropic、OpenAI 或其他兼容服务。</p>}
                 </form>
                 <article className="panel ai-result">
