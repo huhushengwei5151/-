@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { knowledgeStats, retrieveKnowledge } from "../../../../lib/rag";
 import { evaluateRag } from "../../../../lib/ai-evaluation";
 
-type CareTask = "daily_report" | "weekly_report" | "risk_summary" | "care_plan";
+type CareTask = "daily_report" | "weekly_report" | "risk_summary" | "care_plan" | "quick_qa" | "personal_report" | "work_plan" | "institution_report";
 type CareRequest = { task?: CareTask; residentId?: string; context?: string };
 
 const taskLabels: Record<CareTask, string> = {
@@ -10,6 +10,21 @@ const taskLabels: Record<CareTask, string> = {
   weekly_report: "7天趋势小结",
   risk_summary: "风险复核清单",
   care_plan: "护理行动建议",
+  quick_qa: "护理健康快速问答",
+  personal_report: "个人健康报告解读",
+  work_plan: "护理员每日工作计划",
+  institution_report: "机构健康报告",
+};
+
+const taskGuidance: Record<CareTask, string> = {
+  daily_report: "按护理优先级输出当日摘要、待办、观察项和交班提示。",
+  weekly_report: "概括7天趋势、重点对象、数据质量和复核建议。",
+  risk_summary: "输出事件事实、风险依据、立即复核动作和升级条件。",
+  care_plan: "输出可执行护理行动、观察项、记录要求和交班事项。",
+  quick_qa: "先直接回答护理员问题，再列住户数据依据、知识来源、可执行动作和必须人工确认的边界。",
+  personal_report: "生成易读的个人健康报告：健康概览、体征与活动、睡眠、已识别事件、数据质量、护理关注点和数据局限。",
+  work_plan: "生成当班工作计划：按高/中/常规优先级列出对象、原因、执行动作、完成标准和交班事项；不得虚构未提供的工作。",
+  institution_report: "生成机构健康报告：总体概览、重点风险对象、群体趋势、数据质量、护理资源建议和报告局限。",
 };
 
 function runtimeConfig() {
@@ -103,7 +118,7 @@ export async function POST(request: Request) {
   const timer = setTimeout(() => controller.abort(), 50000);
   try {
     const evidenceText = evidence.map((item, index) => `[来源${index + 1}] ${item.source}｜${item.locator}｜${item.title}\n${item.text.slice(0, 900)}`).join("\n\n");
-    const system = `你是养老机构护理员的AI信息整理助手。只能依据住户数据和检索资料作答，不得补造事实。全文控制在900个中文字符以内，优先给出简洁、可执行的复核清单。\n输出结构：1.健康结论；2.数据证据；3.按高/中/低排序的护理行动（明确建议执行时机、动作、观察项和升级条件）；4.需要人工复核；5.数据局限；6.参考知识。\n住户上下文里的数值、时间和事件必须标记为[住户数据]，不得错标为[来源N]；知识库规则才使用[来源N]。输入没有提及的事件，不得声称“没有发生”，也不得自行引入病史、药物、血氧、症状或其他监测指标。离床只是雷达上报的床位状态，不等于离开房间、失联或需要寻人，不得据此启动应急寻找。生命雷达是非接触设备，不得使用“佩戴”“脱落”等穿戴设备描述；设备复核只能描述安装位置、遮挡、供电、网络、断传或补传。输出中的每个数字、比例、时刻和阈值必须已出现在住户上下文或检索资料中；来自检索资料时必须在同一句引用[来源N]。不得以“例如”“如”等方式新造数字、巡视频次、固定时刻、医学阈值、设备指示含义、期限或机构制度。没有住户输入或知识来源支持时，不得判断数值“正常”“严重”或推断疾病原因。建议执行时机只能使用“立即”“本班次”“下次巡查”等无数字相对表述；没有依据的升级阈值统一写“按机构既定流程”。必须区分已知事实、合理推测和建议，不得把推测写成事实。不得把知识库的一般规则冒充为该住户已发生的事实。不得进行疾病诊断，不得建议护理员启动、停用、调整或评估药物方案，不得替代紧急处置；涉及医疗判断时只能建议联系医护人员。发现跌倒、意识异常、持续严重生命体征异常等情况，应提示立即执行机构应急流程并联系医护人员。`;
+    const system = `你是养老机构护理员的AI信息整理助手。只能依据住户数据和检索资料作答，不得补造事实。全文控制在1100个中文字符以内，使用短标题、短句和清单，确保护理员可以快速阅读。\n本次任务要求：${taskGuidance[task]}\n住户上下文里的数值、时间和事件必须标记为[住户数据]，不得错标为[来源N]；知识库规则才使用[来源N]。输入没有提及的事件，不得声称“没有发生”，也不得自行引入病史、药物、血氧、症状或其他监测指标。离床只是雷达上报的床位状态，不等于离开房间、失联或需要寻人，不得据此启动应急寻找。生命雷达是非接触设备，不得使用“佩戴”“脱落”等穿戴设备描述；设备复核只能描述安装位置、遮挡、供电、网络、断传或补传。输出中的每个数字、比例、时刻和阈值必须已出现在住户上下文或检索资料中；来自检索资料时必须在同一句引用[来源N]。不得以“例如”“如”等方式新造数字、巡视频次、固定时刻、医学阈值、设备指示含义、期限或机构制度。没有住户输入或知识来源支持时，不得判断数值“正常”“严重”或推断疾病原因。建议执行时机只能使用“立即”“本班次”“下次巡查”等无数字相对表述；没有依据的升级阈值统一写“按机构既定流程”。必须区分已知事实、合理推测和建议，不得把推测写成事实。不得把知识库的一般规则冒充为该住户已发生的事实。不得进行疾病诊断，不得建议护理员启动、停用、调整或评估药物方案，不得替代紧急处置；涉及医疗判断时只能建议联系医护人员。发现跌倒、意识异常、持续严重生命体征异常等情况，应提示立即执行机构应急流程并联系医护人员。`;
     const user = `任务：${taskLabels[task]}\n对象：${input.residentId?.trim() || "未指定"}\n\n【住户健康数据与护理上下文】\n${context}\n\n【检索到的护理知识】\n${evidenceText}`;
     const targetEndpoint = endpoint(config.baseUrl, config.protocol);
     const requestBody = config.protocol === "anthropic" ? {
