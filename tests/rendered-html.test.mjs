@@ -85,6 +85,8 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /不得输出思维链/);
   assert.match(aiApi, /outputContracts/);
   assert.match(aiApi, /temperature: 0\.1/);
+  assert.match(aiApi, /模型初稿包含缺少数据依据的健康判断/);
+  assert.match(aiApi, /完成与交班标准/);
   assert.match(aiValidationApi, /evaluateRag/);
   assert.match(aiEvaluation, /跌倒与离床/);
   assert.match(aiEvaluation, /睡眠与夜间体动/);

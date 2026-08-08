@@ -97,9 +97,10 @@ function sourceList(evidence: ReturnType<typeof retrieveKnowledge>) {
   return evidence.map((item, index) => ({ ref: `来源${index + 1}`, source: item.source, locator: item.locator, title: item.title }));
 }
 
-function fallbackContent(input: CareRequest, context: string, evidence: ReturnType<typeof retrieveKnowledge>) {
+function fallbackContent(input: CareRequest, context: string, evidence: ReturnType<typeof retrieveKnowledge>, reason: "timeout" | "safety" = "timeout") {
   const references = evidence.slice(0, 4).map((item, index) => `- [来源${index + 1}] ${item.source}｜${item.locator}｜${item.title}`).join("\n");
-  return `生成状态\n上游AI模型未在等待窗口内返回。以下为本地RAG兜底复核单，不是模型生成的健康结论。\n\n1. 复核对象\n${input.residentId?.trim() || "未指定对象"}\n\n2. 住户原始数据\n${context}\n\n3. 护理员可执行动作\n- 核对原始记录的对象、设备、时间和值，区分真实健康事件和数据质量问题。\n- 现场观察长者当前状态，并将人工复核结果写入护理记录。\n- 若现场发现高风险情况，立即执行机构既定应急流程并联系医护人员。\n- 若设备数据与现场情况不一致，记录差异并转交系统工程端检查安装、遮挡、断传或补传。\n\n4. 数据边界\n仅依据页面提交的住户数据和本地知识检索生成；不提供疾病诊断、用药调整或紧急处置替代。建议稍后点击“重新生成”获取完整模型结果。\n\n5. 本次检索来源\n${references}`;
+  const explanation = reason === "safety" ? "模型初稿包含缺少数据依据的健康判断，已由证据安全闸门拦截。以下为本地RAG生成的安全复核版本。" : "模型未在等待窗口内返回。以下为本地RAG生成的临时复核版本，可稍后重新生成完整结果。";
+  return `### 生成说明\n${explanation}\n\n### 数据事实\n**分析对象：** ${input.residentId?.trim() || "未指定对象"}\n\n[住户数据] ${context}\n\n### 护理复核重点\n- 核对原始记录中的对象、设备、事件时间和值，区分健康事件、数据质量问题和设备问题。\n- 结合现场观察确认长者当前状态，不把设备数据单独作为健康结论。\n- 对页面标记的重点对象优先完成人工复核，并记录事实依据。\n\n### 护理员可执行动作\n- 本班次完成长者状态观察，并将客观结果写入护理记录。\n- 若设备数据与现场情况不一致，记录差异并转交系统工程端检查安装、遮挡、供电、网络、断传或补传。\n- 若现场发现高风险情况，立即执行机构既定流程并联系医护人员。\n\n### 完成与交班标准\n- 已记录复核对象、事件时间、原始数据、现场观察和后续处理状态。\n- 未完成事项应明确交接给下一班次，不把待确认信息写成已确认事实。\n\n### 使用边界\n本结果仅依据页面健康数据和本地知识检索生成，不提供疾病诊断、用药调整或紧急处置替代。\n\n### 检索来源\n${references}`;
 }
 
 function detectUnsafeInference(content: string) {
@@ -169,7 +170,7 @@ export async function POST(request: Request) {
     if (!content) return Response.json({ code: 2501, msg: "AI模型未返回可用文本", data: null }, { status: 502 });
     const safetyViolation = detectUnsafeInference(content);
     if (safetyViolation) {
-      return Response.json({ code: 0, msg: "AI output rejected by evidence safety gate; local RAG fallback returned", data: { content: fallbackContent(input, context, evidence), provider: "本地RAG安全兜底", model: config.model, protocol: "local-rag", promptVersion, responseMethod: "五层专业护理模板安全兜底", requestId: payload.id || null, sources, fallback: true, safetyFallback: true, safetyReason: safetyViolation, elapsedMs: Date.now() - startedAt } }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ code: 0, msg: "AI output rejected by evidence safety gate; local RAG fallback returned", data: { content: fallbackContent(input, context, evidence, "safety"), provider: "本地RAG安全兜底", model: config.model, protocol: "local-rag", promptVersion, responseMethod: "五层专业护理模板安全兜底", requestId: payload.id || null, sources, fallback: true, safetyFallback: true, safetyReason: safetyViolation, elapsedMs: Date.now() - startedAt } }, { headers: { "cache-control": "no-store" } });
     }
     return Response.json({ code: 0, msg: "success", data: { content, provider: config.provider, model: config.model, protocol: config.protocol, promptVersion, responseMethod: "事实-证据-风险-行动-安全五层整理", requestId: payload.id || null, sources, fallback: false, elapsedMs: Date.now() - startedAt } }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
