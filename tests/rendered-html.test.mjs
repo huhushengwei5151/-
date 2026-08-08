@@ -80,6 +80,10 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /RAG检索实测/);
   assert.match(dashboard, /测试环境 · 已内置服务端模型凭证/);
   assert.match(dashboard, /sessionStorage/);
+  assert.match(dashboard, /localStorage/);
+  assert.match(dashboard, /访问码不正确或已更换/);
+  assert.match(dashboard, /不要填写以 sk- 开头的模型 API Key/);
+  assert.match(dashboard, /可跨标签页使用/);
   assert.match(baseline, /sleepMinutes/);
   assert.match(ragCode, /knowledgeStats/);
   const knowledge = JSON.parse(ragJson);
