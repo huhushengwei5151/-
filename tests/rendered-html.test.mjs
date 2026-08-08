@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 test("contains the complete care platform product shell", async () => {
-  const [page, engineeringPage, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, aiApi, adapters, commands, runtime, tcpGateway, ragCode, ragJson] = await Promise.all([
+  const [page, engineeringPage, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, aiApi, aiValidationApi, aiEvaluation, adapters, commands, runtime, tcpGateway, ragCode, ragJson, baseline] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/engineering/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/Dashboard.tsx", import.meta.url), "utf8"),
@@ -13,12 +13,15 @@ test("contains the complete care platform product shell", async () => {
     readFile(new URL("../app/api/devices/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/v1/telemetry/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/ai/care-analysis/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/ai/validation/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../lib/ai-evaluation.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/protocol-adapters.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/v2/commands/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../gateways/tcp24/server.mjs", import.meta.url), "utf8"),
     readFile(new URL("../lib/rag.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/rag-knowledge.json", import.meta.url), "utf8"),
+    readFile(new URL("../app/baseline.ts", import.meta.url), "utf8"),
   ]);
   assert.match(page, /<Dashboard\s*\/>/);
   assert.match(engineeringPage, /portal="engineering"/);
@@ -43,6 +46,9 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /AI护理助手/);
   assert.match(aiApi, /QWEN_API_KEY/);
   assert.match(aiApi, /QWEN_BASE_URL/);
+  assert.match(aiApi, /AI_API_KEY/);
+  assert.match(aiApi, /AI_BASE_URL/);
+  assert.match(aiApi, /AI_PROVIDER/);
   assert.match(aiApi, /AI_WEB_ACCESS_KEY/);
   assert.match(aiApi, /\/chat\/completions/);
   assert.match(aiApi, /\/v1\/messages/);
@@ -50,6 +56,13 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /retrieveKnowledge/);
   assert.match(aiApi, /sources:/);
   assert.match(aiApi, /不得进行疾病诊断/);
+  assert.match(aiValidationApi, /evaluateRag/);
+  assert.match(aiEvaluation, /跌倒与离床/);
+  assert.match(aiEvaluation, /睡眠与夜间体动/);
+  assert.match(aiEvaluation, /能力评估/);
+  assert.match(dashboard, /厂商无关AI/);
+  assert.match(dashboard, /RAG检索实测/);
+  assert.match(baseline, /sleepMinutes/);
   assert.match(ragCode, /knowledgeStats/);
   const knowledge = JSON.parse(ragJson);
   assert.ok(knowledge.length >= 300);

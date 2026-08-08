@@ -46,6 +46,7 @@ function buildResidentAiContext(person: string) {
   return [
     `对象：${device.person}；房间床位：${device.room}；健康数据来源：${device.id}`,
     `最近记录：心率 ${device.heart} 次/分，呼吸 ${device.breath} 次/分，状态 ${device.bed}，最后记录 ${device.lastSeen}`,
+    `最近完整夜间睡眠窗口（08-01晚至08-02早）：${device.sleepStart} 入睡，${device.sleepEnd} 起床，跨度 ${Math.floor(device.sleepMinutes / 60)} 小时 ${device.sleepMinutes % 60} 分钟；该跨度不等同于有效睡眠时长，需结合体动和离床事件复核。`,
     `7天记录量：${device.records.toLocaleString()} 条；分钟记录完整率：${device.quality}%（数据缺失可能来自断网、遮挡、安装位置或补传）`,
     `该对象已识别事件：${alerts.length ? alerts.map((item) => `${item.level}风险｜${item.title}｜${item.detail}｜${item.time}`).join("；") : "基线周期内无规则事件"}`,
     `机构7天参照：平均心率 ${dailyBaseline.reduce((sum, item) => sum + item.heartAvg, 0) / dailyBaseline.length} 次/分；平均呼吸 ${dailyBaseline.reduce((sum, item) => sum + item.breathAvg, 0) / dailyBaseline.length} 次/分。该数值仅用于机构背景，不能代替个人基线。`,
@@ -68,12 +69,14 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [registeredDevice, setRegisteredDevice] = useState("");
   const [registeredSecret, setRegisteredSecret] = useState("");
   const [aiConfigured, setAiConfigured] = useState(false);
-  const [aiModel, setAiModel] = useState("qwen3.7-plus");
+  const [aiModel, setAiModel] = useState("provider-model");
+  const [aiProvider, setAiProvider] = useState("兼容模型服务");
   const [aiResult, setAiResult] = useState("");
   const [aiResident, setAiResident] = useState(devices[2]?.person ?? devices[0].person);
   const [aiContext, setAiContext] = useState(buildResidentAiContext(devices[2]?.person ?? devices[0].person));
   const [aiSources, setAiSources] = useState<Array<{ ref: string; source: string; locator: string; title: string }>>([]);
   const [ragStats, setRagStats] = useState({ chunks: 0, sources: 0, characters: 0 });
+  const [ragValidation, setRagValidation] = useState({ passed: 0, total: 5, rate: 0 });
   const [adapterCounters, setAdapterCounters] = useState<Array<{ adapter: string; status: string; count: number }>>([]);
   const [commandCounts, setCommandCounts] = useState<Array<{ status: string; count: number }>>([]);
   const [recentCommands, setRecentCommands] = useState<Array<{ command_id: string; device_id: string; command_type: string; status: string; attempts: number; max_attempts: number; last_failure_reason: string | null }>>([]);
@@ -118,8 +121,10 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     if (view !== "ai") return;
     void fetch("/api/ai/care-analysis").then((response) => response.json()).then((result) => {
       setAiConfigured(Boolean(result.data?.configured));
-      setAiModel(result.data?.model || "qwen3.7-plus");
+      setAiModel(result.data?.model || "provider-model");
+      setAiProvider(result.data?.provider || "兼容模型服务");
       setRagStats(result.data?.rag || { chunks: 0, sources: 0, characters: 0 });
+      setRagValidation(result.data?.retrievalValidation || { passed: 0, total: 5, rate: 0 });
     }).catch(() => setAiConfigured(false));
   }, [view]);
 
@@ -245,7 +250,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
           ))}
         </nav>
         <div className="sidebar-foot">
-          <div className="system-health"><Dot /><span>健康数据已更新</span></div>
+          <div className="system-health"><Dot /><span>已加载真实数据基线</span></div>
           <small>{portal === "care" ? "数据基线 · 2026-07-26—08-02" : "设备写入与控制受密钥保护"}</small>
         </div>
       </aside>
@@ -436,19 +441,19 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
 
           {view === "ai" && (
             <section className="ai-page">
-              <div className="page-intro"><div><span className="section-kicker">赛题2 · 千问 + 本地RAG</span><h2>AI护理助手</h2><p>结合长者健康数据、护理规范、评估量表和雷达操作知识，生成可追溯的护理摘要与行动建议。</p></div><span className={`ai-status ${aiConfigured ? "ready" : "waiting"}`}><Dot tone={aiConfigured ? "green" : "amber"} />{aiConfigured ? `${aiModel} 已接通` : "RAG已就绪 · 合规模型凭证待配置"}</span></div>
-              <div className="rag-summary"><span><strong>{ragStats.sources}</strong> 个知识来源</span><span><strong>{ragStats.chunks}</strong> 个检索片段</span><span><strong>{ragStats.characters.toLocaleString()}</strong> 字护理知识</span><span>回答附来源与章节定位</span></div>
+              <div className="page-intro"><div><span className="section-kicker">赛题2 · 厂商无关AI + 本地RAG</span><h2>AI护理助手与验证中心</h2><p>使用真实健康数据基线、护理规范、评估量表和雷达知识，验证检索有效性，并预留任意 Anthropic/OpenAI 兼容模型。</p></div><span className={`ai-status ${aiConfigured ? "ready" : "waiting"}`}><Dot tone={aiConfigured ? "green" : "amber"} />{aiConfigured ? `${aiProvider} · ${aiModel}` : "RAG实测完成 · 真实模型待配置"}</span></div>
+              <div className="rag-summary"><span><strong>{ragStats.sources}</strong> 个知识来源</span><span><strong>{ragStats.chunks}</strong> 个检索片段</span><span><strong>{ragStats.characters.toLocaleString()}</strong> 字护理知识</span><span><strong>{ragValidation.passed}/{ragValidation.total}</strong> 场景检索通过</span></div>
               <div className="ai-layout">
                 <form className="panel ai-form" onSubmit={submitAi}>
-                  <div className="panel-head"><div><span className="section-kicker">护理任务</span><h3>生成辅助建议</h3></div><span className="model-chip">{aiModel}</span></div>
+                  <div className="panel-head"><div><span className="section-kicker">护理任务</span><h3>生成辅助建议</h3></div><span className="model-chip">{aiProvider} · {aiModel}</span></div>
                   <div className="form-grid">
                     <label><span>分析对象</span><select name="residentId" value={aiResident} onChange={(event) => { setAiResident(event.target.value); setAiContext(buildResidentAiContext(event.target.value)); }}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label>
                     <label><span>任务类型</span><select name="task" defaultValue="risk_summary"><option value="daily_report">当日护理摘要</option><option value="weekly_report">7天趋势小结</option><option value="risk_summary">风险复核清单</option><option value="care_plan">护理行动建议</option></select></label>
                     <label className="form-wide"><span>健康数据与护理上下文 *</span><textarea name="context" rows={11} required value={aiContext} onChange={(event) => setAiContext(event.target.value)} /></label>
                     <label className="form-wide"><span>AI访问码 *</span><input name="accessKey" type="password" required autoComplete="off" placeholder="用于保护公开网页上的计费调用" /></label>
                   </div>
-                  <button className="primary-action" disabled={submitting || !aiConfigured}>{submitting ? "千问分析中…" : aiConfigured ? "生成护理建议" : "等待配置千问服务"}</button>
-                  {!aiConfigured && <p className="form-message">Anthropic 兼容协议与本地 RAG 已完成。配置合规的百炼应用端 QWEN_API_KEY、QWEN_BASE_URL 和 AI_WEB_ACCESS_KEY 后即可启用。</p>}
+                  <button className="primary-action" disabled={submitting || !aiConfigured}>{submitting ? "AI分析中…" : aiConfigured ? "生成护理建议" : "等待配置合规模型服务"}</button>
+                  {!aiConfigured && <p className="form-message">检索与双协议适配已完成。配置 AI_API_KEY、AI_BASE_URL、AI_MODEL、AI_API_PROTOCOL 和 AI_WEB_ACCESS_KEY 后即可接入百炼、Anthropic、OpenAI 或其他兼容服务。</p>}
                 </form>
                 <article className="panel ai-result">
                   <div className="panel-head"><div><span className="section-kicker">结构化输出</span><h3>护理辅助结果</h3></div></div>
@@ -456,7 +461,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                   <div className="ai-boundary"><strong>使用边界</strong><p>输出用于护理信息整理和复核，不提供疾病诊断、用药调整或紧急处置替代；发现高风险情况仍应执行机构既定应急流程。</p></div>
                 </article>
               </div>
-              <div className="validation-grid phase-validation"><Validation title="服务端代理" text="浏览器不接触千问密钥，统一由服务端调用百炼。" status="通过" /><Validation title="计费接口保护" text="公开网页使用独立AI访问码，避免匿名消耗额度。" status="通过" /><Validation title="真实模型联调" text="等待可用于自建应用后端的百炼工作空间地址、API Key 和访问码。" status={aiConfigured ? "通过" : "等待"} /></div>
+              <div className="validation-grid phase-validation"><Validation title="RAG检索实测" text={`跌倒、睡眠、生命体征、告警、评估共5类场景，当前命中率 ${ragValidation.rate}%。`} status={ragValidation.rate === 100 ? "通过" : "等待"} /><Validation title="模型接口适配" text="服务端同时支持Anthropic Messages与OpenAI Chat Completions，浏览器不接触模型密钥。" status="通过" /><Validation title="真实生成质量" text="需要可用于自建应用后端的合规模型Key，完成事实性、引用率和护理行动质量验证。" status={aiConfigured ? "通过" : "等待"} /></div>
             </section>
           )}
 

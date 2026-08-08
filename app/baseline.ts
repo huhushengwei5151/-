@@ -9,19 +9,22 @@ export type Device = {
   quality: number;
   records: number;
   lastSeen: string;
+  sleepStart: string;
+  sleepEnd: string;
+  sleepMinutes: number;
 };
 
 export const devices: Device[] = [
-  { id: "CAA2411••587", person: "长者 01", room: "A1 · 101床", heart: 65, breath: 16, bed: "离床", status: "在线", quality: 75, records: 7542, lastSeen: "08-02 18:07" },
-  { id: "CAA2411••690", person: "长者 02", room: "A1 · 102床", heart: 63, breath: 15, bed: "离床", status: "在线", quality: 55, records: 5577, lastSeen: "08-02 16:40" },
-  { id: "CAA2411••708", person: "长者 03", room: "A1 · 103床", heart: 62, breath: 14, bed: "离床", status: "在线", quality: 71, records: 7125, lastSeen: "08-02 18:07" },
-  { id: "CAA2411••716", person: "长者 04", room: "A2 · 101床", heart: 63, breath: 14, bed: "离床", status: "在线", quality: 70, records: 7086, lastSeen: "08-02 18:06" },
-  { id: "CAA2411••756", person: "长者 05", room: "A2 · 102床", heart: 76, breath: 18, bed: "离床", status: "在线", quality: 48, records: 4819, lastSeen: "08-02 14:29" },
-  { id: "CAA2411••774", person: "长者 06", room: "A2 · 103床", heart: 64, breath: 19, bed: "在床", status: "在线", quality: 70, records: 7065, lastSeen: "08-02 18:07" },
-  { id: "CAA2411••810", person: "长者 07", room: "B3 · 101床", heart: 67, breath: 14, bed: "离床", status: "在线", quality: 79, records: 7995, lastSeen: "08-02 18:07" },
-  { id: "CAA2411••851", person: "长者 08", room: "B3 · 102床", heart: 61, breath: 14, bed: "离床", status: "在线", quality: 64, records: 6475, lastSeen: "08-02 17:48" },
-  { id: "CAA2411••882", person: "长者 09", room: "B3 · 103床", heart: 55, breath: 12, bed: "在床", status: "在线", quality: 99, records: 9992, lastSeen: "08-02 18:07" },
-  { id: "CAA2411••914", person: "长者 10", room: "B4 · 101床", heart: 84, breath: 13, bed: "离床", status: "在线", quality: 46, records: 4626, lastSeen: "08-02 17:55" },
+  { id: "CAA2411••587", person: "长者 01", room: "A1 · 101床", heart: 65, breath: 16, bed: "离床", status: "在线", quality: 75, records: 7542, lastSeen: "08-02 18:07", sleepStart: "22:55", sleepEnd: "04:20", sleepMinutes: 325 },
+  { id: "CAA2411••690", person: "长者 02", room: "A1 · 102床", heart: 63, breath: 15, bed: "离床", status: "在线", quality: 55, records: 5577, lastSeen: "08-02 16:40", sleepStart: "20:51", sleepEnd: "03:32", sleepMinutes: 402 },
+  { id: "CAA2411••708", person: "长者 03", room: "A1 · 103床", heart: 62, breath: 14, bed: "离床", status: "在线", quality: 71, records: 7125, lastSeen: "08-02 18:07", sleepStart: "20:58", sleepEnd: "05:40", sleepMinutes: 523 },
+  { id: "CAA2411••716", person: "长者 04", room: "A2 · 101床", heart: 63, breath: 14, bed: "离床", status: "在线", quality: 70, records: 7086, lastSeen: "08-02 18:06", sleepStart: "19:31", sleepEnd: "06:02", sleepMinutes: 631 },
+  { id: "CAA2411••756", person: "长者 05", room: "A2 · 102床", heart: 76, breath: 18, bed: "离床", status: "在线", quality: 48, records: 4819, lastSeen: "08-02 14:29", sleepStart: "22:17", sleepEnd: "05:33", sleepMinutes: 435 },
+  { id: "CAA2411••774", person: "长者 06", room: "A2 · 103床", heart: 64, breath: 19, bed: "在床", status: "在线", quality: 70, records: 7065, lastSeen: "08-02 18:07", sleepStart: "00:47", sleepEnd: "06:13", sleepMinutes: 326 },
+  { id: "CAA2411••810", person: "长者 07", room: "B3 · 101床", heart: 67, breath: 14, bed: "离床", status: "在线", quality: 79, records: 7995, lastSeen: "08-02 18:07", sleepStart: "20:30", sleepEnd: "06:34", sleepMinutes: 604 },
+  { id: "CAA2411••851", person: "长者 08", room: "B3 · 102床", heart: 61, breath: 14, bed: "离床", status: "在线", quality: 64, records: 6475, lastSeen: "08-02 17:48", sleepStart: "20:00", sleepEnd: "05:45", sleepMinutes: 585 },
+  { id: "CAA2411••882", person: "长者 09", room: "B3 · 103床", heart: 55, breath: 12, bed: "在床", status: "在线", quality: 99, records: 9992, lastSeen: "08-02 18:07", sleepStart: "20:12", sleepEnd: "05:03", sleepMinutes: 531 },
+  { id: "CAA2411••914", person: "长者 10", room: "B4 · 101床", heart: 84, breath: 13, bed: "离床", status: "在线", quality: 46, records: 4626, lastSeen: "08-02 17:55", sleepStart: "23:16", sleepEnd: "06:11", sleepMinutes: 415 },
 ];
 
 export const dailyBaseline = [
