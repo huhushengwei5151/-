@@ -6,6 +6,7 @@ import { baselineAlerts, dailyBaseline, datasetTotals, devices, type Device } fr
 type View = "overview" | "insights" | "devices" | "onboarding" | "alerts" | "ai" | "ingest" | "adapters" | "control" | "replay";
 type SavedResident = { resident_id: string; display_name: string; room_name: string; bed_name: string; care_level: string };
 type SavedDevice = { device_id: string; device_name: string; product_key: string; person_id: string | null; room_name: string | null; status: number; last_seen_at: number | null };
+type IntegrationStatus = { configured: boolean; accepted: number; failed: number; httpsPort: number };
 
 const primaryNav: { key: View; label: string; short: string }[] = [
   { key: "overview", label: "护理工作台", short: "工作台" },
@@ -55,6 +56,17 @@ function buildResidentAiContext(person: string) {
   ].join("\n");
 }
 
+function buildInstitutionAiContext() {
+  return [
+    `分析范围：10位脱敏长者、10台雷达设备，数据周期2026-07-26至2026-08-02；这是现有样本范围，不是系统接入上限。`,
+    `数据总量：${datasetTotals.rows.toLocaleString()}条；生命体征${datasetTotals.vitalRecords.toLocaleString()}、血压${datasetTotals.bloodPressureRecords.toLocaleString()}、在离床${datasetTotals.bedStateRecords.toLocaleString()}、体动${datasetTotals.movementRecords.toLocaleString()}、睡眠分段${datasetTotals.sleepSegments.toLocaleString()}、业务事件${datasetTotals.businessEvents}条。`,
+    `重点事件：${baselineAlerts.map((item) => `${item.person}｜${item.title}｜${item.detail}`).join("；")}`,
+    `每日概览：${dailyBaseline.map((item) => `${item.date} 心率${item.heartAvg}/呼吸${item.breathAvg}/在床率${item.inBedRatio}%/事件${item.events}`).join("；")}`,
+    `数据质量：设备完整率46%–99%，存在重复时间戳与超过5分钟间隔；08-02仅统计至18:07。`,
+    `输出要求：先列当班优先级，再按人给出护理复核动作、升级条件和数据局限；不得诊断或调整用药。`,
+  ].join("\n");
+}
+
 export default function Dashboard({ portal = "care" }: { portal?: "care" | "engineering" }) {
   const activeNav = portal === "care" ? primaryNav : supportNav;
   const [view, setView] = useState<View>(portal === "care" ? "overview" : "ingest");
@@ -75,6 +87,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [aiExpiresAt, setAiExpiresAt] = useState<string | null>(null);
   const [aiAccessKey, setAiAccessKey] = useState(() => typeof window === "undefined" ? "" : window.sessionStorage.getItem("anlan-ai-test-access") || "");
   const [aiResult, setAiResult] = useState("");
+  const [aiTask, setAiTask] = useState("risk_summary");
   const [aiResident, setAiResident] = useState(devices[2]?.person ?? devices[0].person);
   const [aiContext, setAiContext] = useState(buildResidentAiContext(devices[2]?.person ?? devices[0].person));
   const [aiSources, setAiSources] = useState<Array<{ ref: string; source: string; locator: string; title: string }>>([]);
@@ -84,6 +97,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [commandCounts, setCommandCounts] = useState<Array<{ status: string; count: number }>>([]);
   const [recentCommands, setRecentCommands] = useState<Array<{ command_id: string; device_id: string; command_type: string; status: string; attempts: number; max_attempts: number; last_failure_reason: string | null }>>([]);
   const [deviceProfiles, setDeviceProfiles] = useState<Array<{ device_id: string; device_name: string; firmware_version: string; protocol_name: string; protocol_version: string; capabilities_json: string }>>([]);
+  const [integrationStatus, setIntegrationStatus] = useState<IntegrationStatus>({ configured: false, accepted: 0, failed: 0, httpsPort: 443 });
 
   useEffect(() => {
     if (!replaying) return;
@@ -104,9 +118,11 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     void Promise.all([
       fetch("/api/residents").then((response) => response.json()),
       fetch("/api/devices").then((response) => response.json()),
-    ]).then(([residentResult, deviceResult]) => {
+      view === "ingest" ? fetch("/api/v1/integration/events").then((response) => response.json()) : Promise.resolve({ code: 0, data: null }),
+    ]).then(([residentResult, deviceResult, integrationResult]) => {
       if (residentResult.code === 0) setSavedResidents(residentResult.data ?? []);
       if (deviceResult.code === 0) setSavedDevices(deviceResult.data ?? []);
+      if (integrationResult.code === 0 && integrationResult.data) setIntegrationStatus(integrationResult.data);
     }).catch(() => setFormMessage("暂时无法读取已录入资料，请稍后重试。"));
   }, [view]);
 
@@ -192,6 +208,16 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
       setAiSources(result.data.sources ?? []);
       window.sessionStorage.setItem("anlan-ai-test-access", String(form.get("accessKey") ?? ""));
     }
+  }
+
+  function openAi(task: string, person?: string, extra?: string) {
+    const selected = person ?? devices[2]?.person ?? devices[0].person;
+    setAiTask(task);
+    setAiResident(selected);
+    setAiContext(extra || buildResidentAiContext(selected));
+    setAiResult("");
+    setAiSources([]);
+    setView("ai");
   }
 
   async function submitProfile(event: FormEvent<HTMLFormElement>) {
@@ -285,12 +311,13 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                   <span className="section-kicker">今日护理概览 · 脱敏基线</span>
                   <h2>3位长者需要重点复核</h2>
                   <p>长者03出现呼吸低值、长者07出现连续心率低值，长者10的健康数据连续性不足；建议当班优先跟进。</p>
+                  <button className="banner-ai-action" onClick={() => openAi("daily_report", undefined, buildInstitutionAiContext())}>AI生成当班摘要</button>
                 </div>
                 <div className="banner-time"><span>最后数据</span><strong>18:07:11</strong><small>2026-08-02 · UTC+8</small></div>
               </section>
 
               <section className="metric-grid" aria-label="关键指标">
-                <Metric label="在院长者" value="10 人" note="10份健康档案" tone="mint" />
+                <Metric label="现有脱敏主体" value="10 人" note="真实基线 · 不是接入上限" tone="mint" />
                 <Metric label="当前在床" value="2 人" note="8人处于离床活动状态" tone="blue" />
                 <Metric label="重点关注" value="3 人" note="2项体征异常 · 1项数据不足" tone="purple" />
                 <Metric label="待跟进事件" value={`${openAlerts.length} 条`} note="确认后进入护理处置" tone="orange" />
@@ -369,8 +396,9 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
             <section className="insights-page">
               <div className="page-intro">
                 <div><span className="section-kicker">健康数据依据</span><h2>长者群体健康数据分析</h2><p>用于辅助护理判断的7天健康数据基线；住户以序号代替，不提供疾病诊断。</p></div>
-                <span className="source-badge">来源：脱敏 SQL · 7天</span>
+                <div className="intro-actions"><span className="source-badge">来源：脱敏 SQL · 7天</span><button className="secondary-action compact-action" onClick={() => openAi("weekly_report", undefined, buildInstitutionAiContext())}>AI解读7天数据</button></div>
               </div>
+              <div className="data-scope-note"><strong>当前主体范围为10人</strong><span>更丰富的信息来自34万余条时间序列；后续人员建档、设备绑定与真实推送会动态扩展，不用虚构更多样本。</span></div>
               <div className="insight-kpis">
                 <InsightKpi label="数据库总记录" value={datasetTotals.rows.toLocaleString()} note={`${datasetTotals.populatedTables} / ${datasetTotals.schemaTables} 张表有数据`} />
                 <InsightKpi label="心率 / 呼吸" value={datasetTotals.vitalRecords.toLocaleString()} note="10台设备连续采样" />
@@ -440,7 +468,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                     <div className="alert-card-top"><span className={`severity severity-${alert.level}`}>{alert.level}风险</span><time>2026-{alert.time}</time></div>
                     <h3>{alert.title}</h3><p>{alert.person} · {alert.detail}</p>
                     <div className="alert-meta"><span>健康数据依据：脱敏 SQL 基线</span><span>提示规则：阈值 / 连续性检查</span></div>
-                    <button disabled={done} onClick={() => setAcknowledged((items) => [...items, alert.id])}>{done ? "已完成护理确认" : "确认并开始护理跟进"}</button>
+                    <div className="alert-actions"><button className="ai-review-button" onClick={() => openAi("risk_summary", alert.person, `${buildResidentAiContext(alert.person)}\n当前复核事件：${alert.title}；${alert.detail}；时间2026-${alert.time}。`)}>AI复核此事件</button><button disabled={done} onClick={() => setAcknowledged((items) => [...items, alert.id])}>{done ? "已完成护理确认" : "确认并开始护理跟进"}</button></div>
                   </article>;
                 })}
               </div>
@@ -457,7 +485,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                   <div className="panel-head"><div><span className="section-kicker">护理任务</span><h3>生成辅助建议</h3></div><span className="model-chip">{aiProvider} · {aiModel}</span></div>
                   <div className="form-grid">
                     <label><span>分析对象</span><select name="residentId" value={aiResident} onChange={(event) => { setAiResident(event.target.value); setAiContext(buildResidentAiContext(event.target.value)); }}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label>
-                    <label><span>任务类型</span><select name="task" defaultValue="risk_summary"><option value="daily_report">当日护理摘要</option><option value="weekly_report">7天趋势小结</option><option value="risk_summary">风险复核清单</option><option value="care_plan">护理行动建议</option></select></label>
+                    <label><span>任务类型</span><select name="task" value={aiTask} onChange={(event) => setAiTask(event.target.value)}><option value="daily_report">当日护理摘要</option><option value="weekly_report">7天趋势小结</option><option value="risk_summary">风险复核清单</option><option value="care_plan">护理行动建议</option></select></label>
                     <label className="form-wide"><span>健康数据与护理上下文 *</span><textarea name="context" rows={11} required value={aiContext} onChange={(event) => setAiContext(event.target.value)} /></label>
                     <label className="form-wide"><span>测试访问码 *</span><input name="accessKey" type="password" required autoComplete="off" value={aiAccessKey} onChange={(event) => setAiAccessKey(event.target.value)} placeholder="首次输入成功后，本浏览器标签页会自动记住" /><small>这是网站测试访问码，不是模型API Key；仅保存在当前浏览器标签页。</small></label>
                   </div>
@@ -478,6 +506,10 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
             <section className="ingest-page">
               <div className="page-intro"><div><span className="section-kicker">小程序激活 · Web绑定</span><h2>同步已激活健康设备</h2><p>新设备先在小程序完成扫码、配网和激活；Web端只负责同步设备身份、绑定长者和验证健康数据。</p></div><span className="api-badge"><Dot />已同步 {savedDevices.length} 台</span></div>
               <div className="activation-boundary"><strong>功能边界</strong><span>小程序：扫码 → 配网 → 云端激活</span><i>→</i><span>Web：同步设备 → 绑定档案 → 数据验证</span></div>
+              <div className="push-channel-grid">
+                <article className="panel push-channel"><div><span className="section-kicker">数据中心 HTTP · 已就绪</span><h3>POST /api/v1/integration/events</h3><p>兼容《数据推送》PDF七类扁平JSON，内部统一转为标准事件。</p><code className="endpoint-url">https://racobit.pianobuddy.site/api/v1/integration/events</code></div><span className={`channel-state ${integrationStatus.configured ? "ready" : "waiting"}`}><Dot tone={integrationStatus.configured ? "green" : "amber"} />{integrationStatus.configured ? "密钥已配置" : "等待密钥"}</span><div className="channel-facts"><span>HTTPS {integrationStatus.httpsPort}</span><span>X-Integration-Key</span><span>成功 {integrationStatus.accepted}</span><span>失败 {integrationStatus.failed}</span></div></article>
+                <article className="panel push-channel"><div><span className="section-kicker">网关 Kafka · 消费器已准备</span><h3>Kafka → HTTPS标准入口</h3><p>以 topic:partition:offset 作为幂等号，平台成功入库后才提交offset。</p></div><span className="channel-state waiting"><Dot tone="amber" />等待连接资料</span><div className="channel-facts"><span>Broker / Topic</span><span>SASL / TLS</span><span>Schema / 样例</span><span>峰值 / 保留期</span></div></article>
+              </div>
               <div className="setup-steps five"><div className="active"><b>1</b><span><strong>小程序扫码</strong><small>识别设备SN</small></span></div><i /><div className="active"><b>2</b><span><strong>配网激活</strong><small>小程序完成</small></span></div><i /><div className={registeredDevice ? "active" : ""}><b>3</b><span><strong>同步设备</strong><small>录入激活编号</small></span></div><i /><div className={registeredDevice ? "active" : ""}><b>4</b><span><strong>绑定长者</strong><small>关联健康档案</small></span></div><i /><div className={formMessage.includes("验证通过") ? "active" : ""}><b>5</b><span><strong>数据验证</strong><small>验证签名入库</small></span></div></div>
               <div className="ingest-grid onboarding-ingest">
                 <form className="panel onboarding-form" onSubmit={submitDevice}>
@@ -498,9 +530,9 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
               </div>
               <h3 className="subsection-title">协议适配状态</h3>
               <div className="adapter-grid">
-                <Adapter name="雷达 HTTP v1" detail="状态 / 体征 / 跌倒 / 活动 / 离床 / 体动 / 睡眠" status="本阶段已实现" tone="ready" />
+                <Adapter name="雷达 HTTP 双入口" detail="厂商扁平JSON兼容入口 + 正式HMAC信封入口，均汇入标准事件" status="已实现" tone="ready" />
                 <Adapter name="真实设备连续测试" detail="签名、补传、乱序、异常报文与成功率" status="等待设备方" tone="working" />
-                <Adapter name="其他设备协议" detail="TCP / Cat.1 / 4G 暂不在第一阶段实施" status="已冻结" tone="pending" />
+                <Adapter name="Kafka数据网关" detail="独立消费者与offset提交策略已实现，等待Broker、Topic和鉴权" status="待联调" tone="working" />
               </div>
               <div className="ingest-grid technical-grid">
                 <article className="panel endpoint-panel"><span className="section-kicker">处理规则</span><h3>POST /api/v1/telemetry</h3><p>统一接收七类雷达事件；未知设备、验签失败和格式错误报文进入隔离区，不写入正式健康数据。</p><div className="endpoint-rule"><span>幂等键</span><code>deviceName + messageId / eventType + eventTime</code></div><div className="endpoint-rule"><span>成功响应</span><code>HTTP 200 · code 0</code></div><div className="endpoint-rule"><span>补传模式</span><code>mode = backfill</code></div><div className="endpoint-rule"><span>重试规则</span><code>仅 retryable = true 时指数退避</code></div></article>

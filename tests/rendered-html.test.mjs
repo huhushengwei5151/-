@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 test("contains the complete care platform product shell", async () => {
-  const [page, engineeringPage, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, aiApi, aiValidationApi, aiEvaluation, adapters, commands, runtime, tcpGateway, ragCode, ragJson, baseline] = await Promise.all([
+  const [page, engineeringPage, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, integrationApi, aiApi, aiValidationApi, aiEvaluation, adapters, commands, runtime, tcpGateway, kafkaGateway, ragCode, ragJson, baseline] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/engineering/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/Dashboard.tsx", import.meta.url), "utf8"),
@@ -12,6 +12,7 @@ test("contains the complete care platform product shell", async () => {
     readFile(new URL("../app/api/residents/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/devices/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/v1/telemetry/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/v1/integration/events/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/ai/care-analysis/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/ai/validation/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/ai-evaluation.ts", import.meta.url), "utf8"),
@@ -19,6 +20,7 @@ test("contains the complete care platform product shell", async () => {
     readFile(new URL("../app/api/v2/commands/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../gateways/tcp24/server.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../gateways/kafka/consumer.mjs", import.meta.url), "utf8"),
     readFile(new URL("../lib/rag.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/rag-knowledge.json", import.meta.url), "utf8"),
     readFile(new URL("../app/baseline.ts", import.meta.url), "utf8"),
@@ -41,6 +43,13 @@ test("contains the complete care platform product shell", async () => {
   assert.match(telemetryV1, /status", "vital", "fall", "activity", "outbed", "movement", "sleep/);
   assert.match(telemetryV1, /UNKNOWN_DEVICE/);
   assert.match(telemetryV1, /duplicate: true/);
+  assert.match(integrationApi, /X-Integration-Key/i);
+  assert.match(integrationApi, /radar_http_flat/);
+  assert.match(integrationApi, /UNKNOWN_DEVICE/);
+  assert.match(integrationApi, /pointCloudNum/);
+  assert.match(integrationApi, /bodyMotions|targetDate/);
+  assert.match(dashboard, /POST \/api\/v1\/integration\/events/);
+  assert.match(dashboard, /Kafka → HTTPS标准入口/);
   assert.match(dashboard, /7天数据回放任务/);
   assert.match(dashboard, /新设备先在小程序完成扫码、配网和激活/);
   assert.match(dashboard, /AI护理助手/);
@@ -84,6 +93,12 @@ test("contains the complete care platform product shell", async () => {
   assert.match(tcpGateway, /createServer/);
   assert.match(tcpGateway, /QUEUED_FOR_REPLAY/);
   assert.match(tcpGateway, /replaySpool/);
+  assert.match(kafkaGateway, /topic.*partition.*message\.offset/s);
+  assert.match(kafkaGateway, /commitOffsets/);
+  assert.match(kafkaGateway, /x-integration-key/);
+  assert.match(dashboard, /AI生成当班摘要/);
+  assert.match(dashboard, /AI解读7天数据/);
+  assert.match(dashboard, /AI复核此事件/);
   assert.match(layout, /安澜智慧看护中台/);
   assert.doesNotMatch(`${page}${dashboard}${layout}${packageJson}`, /codex-preview|Building your site|react-loading-skeleton/);
 });
