@@ -49,6 +49,8 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /AI_API_KEY/);
   assert.match(aiApi, /AI_BASE_URL/);
   assert.match(aiApi, /AI_PROVIDER/);
+  assert.match(aiApi, /AI_ENVIRONMENT/);
+  assert.match(aiApi, /AI_KEY_EXPIRES_AT/);
   assert.match(aiApi, /AI_WEB_ACCESS_KEY/);
   assert.match(aiApi, /\/chat\/completions/);
   assert.match(aiApi, /\/v1\/messages/);
@@ -62,6 +64,8 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiEvaluation, /能力评估/);
   assert.match(dashboard, /厂商无关AI/);
   assert.match(dashboard, /RAG检索实测/);
+  assert.match(dashboard, /测试环境 · 已内置服务端模型凭证/);
+  assert.match(dashboard, /sessionStorage/);
   assert.match(baseline, /sleepMinutes/);
   assert.match(ragCode, /knowledgeStats/);
   const knowledge = JSON.parse(ragJson);

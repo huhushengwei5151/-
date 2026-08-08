@@ -22,6 +22,8 @@ function runtimeConfig() {
     model: runtime.AI_MODEL || runtime.QWEN_MODEL || "provider-model",
     protocol: runtime.AI_API_PROTOCOL || runtime.QWEN_API_PROTOCOL || (baseUrl?.includes("/compatible-mode/") || baseUrl?.includes("api.openai.com") ? "openai" : "anthropic"),
     provider: runtime.AI_PROVIDER || (baseUrl?.includes("aliyuncs.com") ? "Alibaba Cloud Model Studio" : baseUrl?.includes("anthropic.com") ? "Anthropic" : baseUrl?.includes("openai.com") ? "OpenAI" : "兼容模型服务"),
+    environment: runtime.AI_ENVIRONMENT || "production",
+    expiresAt: runtime.AI_KEY_EXPIRES_AT || null,
   };
 }
 
@@ -33,7 +35,7 @@ function endpoint(baseUrl: string, protocol: string) {
 
 export async function GET() {
   const config = runtimeConfig();
-  return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), model: config.model, protocol: config.protocol, provider: config.provider, rag: knowledgeStats(), retrievalValidation: evaluateRag(), supportedProviders: ["Anthropic兼容", "OpenAI兼容", "阿里云百炼", "其他兼容网关"] } });
+  return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), model: config.model, protocol: config.protocol, provider: config.provider, environment: config.environment, expiresAt: config.expiresAt, rag: knowledgeStats(), retrievalValidation: evaluateRag(), supportedProviders: ["Anthropic兼容", "OpenAI兼容", "阿里云百炼", "其他兼容网关"] } });
 }
 
 export async function POST(request: Request) {

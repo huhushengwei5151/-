@@ -12,6 +12,8 @@
 | `AI_API_PROTOCOL` | `anthropic` 或 `openai` |
 | `AI_PROVIDER` | 页面展示的服务商名称 |
 | `AI_WEB_ACCESS_KEY` | 公开网页调用模型时的独立访问码 |
+| `AI_ENVIRONMENT` | 测试站设置为`test`，页面显示测试凭证提示 |
+| `AI_KEY_EXPIRES_AT` | 可选的测试凭证停用日期，仅用于页面提示 |
 
 Anthropic 模式接受基础地址、`/v1` 或完整 `/v1/messages`；OpenAI 模式接受基础地址或完整 `/chat/completions`。因此可接入阿里云百炼、Anthropic、OpenAI 或其他兼容网关。
 
@@ -32,6 +34,8 @@ Anthropic 模式接受基础地址、`/v1` 或完整 `/v1/messages`；OpenAI 模
 3. **真实生成有效性**：配置合规模型凭证后，针对固定住户上下文验证事实正确率、来源引用率、护理行动完整度、安全边界和响应延迟。
 
 只有第 1、2 层通过不能声称模型生成已经有效。当前平台会把真实模型联调单独标记为“等待”，防止误报。
+
+测试站允许把模型Key配置为服务端秘密变量，但不得把模型Key写入浏览器、源码或Git。公开页面仍使用独立的`AI_WEB_ACCESS_KEY`保护计费调用；首次成功后，该访问码只记在当前浏览器标签页的`sessionStorage`中。正式上线前必须移除测试模型Key，或替换为正式应用凭证并重新执行验收。
 
 ## 真实模型最低验收
 

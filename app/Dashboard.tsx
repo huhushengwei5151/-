@@ -71,6 +71,9 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [aiConfigured, setAiConfigured] = useState(false);
   const [aiModel, setAiModel] = useState("provider-model");
   const [aiProvider, setAiProvider] = useState("兼容模型服务");
+  const [aiEnvironment, setAiEnvironment] = useState("production");
+  const [aiExpiresAt, setAiExpiresAt] = useState<string | null>(null);
+  const [aiAccessKey, setAiAccessKey] = useState(() => typeof window === "undefined" ? "" : window.sessionStorage.getItem("anlan-ai-test-access") || "");
   const [aiResult, setAiResult] = useState("");
   const [aiResident, setAiResident] = useState(devices[2]?.person ?? devices[0].person);
   const [aiContext, setAiContext] = useState(buildResidentAiContext(devices[2]?.person ?? devices[0].person));
@@ -123,6 +126,8 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
       setAiConfigured(Boolean(result.data?.configured));
       setAiModel(result.data?.model || "provider-model");
       setAiProvider(result.data?.provider || "兼容模型服务");
+      setAiEnvironment(result.data?.environment || "production");
+      setAiExpiresAt(result.data?.expiresAt || null);
       setRagStats(result.data?.rag || { chunks: 0, sources: 0, characters: 0 });
       setRagValidation(result.data?.retrievalValidation || { passed: 0, total: 5, rate: 0 });
     }).catch(() => setAiConfigured(false));
@@ -183,7 +188,10 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     const result = await response.json();
     setSubmitting(false);
     setAiResult(result.code === 0 ? result.data.content : `暂时无法生成：${result.msg}`);
-    if (result.code === 0) setAiSources(result.data.sources ?? []);
+    if (result.code === 0) {
+      setAiSources(result.data.sources ?? []);
+      window.sessionStorage.setItem("anlan-ai-test-access", String(form.get("accessKey") ?? ""));
+    }
   }
 
   async function submitProfile(event: FormEvent<HTMLFormElement>) {
@@ -442,6 +450,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
           {view === "ai" && (
             <section className="ai-page">
               <div className="page-intro"><div><span className="section-kicker">赛题2 · 厂商无关AI + 本地RAG</span><h2>AI护理助手与验证中心</h2><p>使用真实健康数据基线、护理规范、评估量表和雷达知识，验证检索有效性，并预留任意 Anthropic/OpenAI 兼容模型。</p></div><span className={`ai-status ${aiConfigured ? "ready" : "waiting"}`}><Dot tone={aiConfigured ? "green" : "amber"} />{aiConfigured ? `${aiProvider} · ${aiModel}` : "RAG实测完成 · 真实模型待配置"}</span></div>
+              {aiEnvironment === "test" && <div className="ai-test-banner"><strong>测试环境 · 已内置服务端模型凭证</strong><span>仅用于赛题开发验证，API Key不会发送到浏览器；正式上线前必须移除或更换。{aiExpiresAt ? ` 当前测试凭证计划于 ${aiExpiresAt} 停用。` : ""}</span></div>}
               <div className="rag-summary"><span><strong>{ragStats.sources}</strong> 个知识来源</span><span><strong>{ragStats.chunks}</strong> 个检索片段</span><span><strong>{ragStats.characters.toLocaleString()}</strong> 字护理知识</span><span><strong>{ragValidation.passed}/{ragValidation.total}</strong> 场景检索通过</span></div>
               <div className="ai-layout">
                 <form className="panel ai-form" onSubmit={submitAi}>
@@ -450,7 +459,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                     <label><span>分析对象</span><select name="residentId" value={aiResident} onChange={(event) => { setAiResident(event.target.value); setAiContext(buildResidentAiContext(event.target.value)); }}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label>
                     <label><span>任务类型</span><select name="task" defaultValue="risk_summary"><option value="daily_report">当日护理摘要</option><option value="weekly_report">7天趋势小结</option><option value="risk_summary">风险复核清单</option><option value="care_plan">护理行动建议</option></select></label>
                     <label className="form-wide"><span>健康数据与护理上下文 *</span><textarea name="context" rows={11} required value={aiContext} onChange={(event) => setAiContext(event.target.value)} /></label>
-                    <label className="form-wide"><span>AI访问码 *</span><input name="accessKey" type="password" required autoComplete="off" placeholder="用于保护公开网页上的计费调用" /></label>
+                    <label className="form-wide"><span>测试访问码 *</span><input name="accessKey" type="password" required autoComplete="off" value={aiAccessKey} onChange={(event) => setAiAccessKey(event.target.value)} placeholder="首次输入成功后，本浏览器标签页会自动记住" /><small>这是网站测试访问码，不是模型API Key；仅保存在当前浏览器标签页。</small></label>
                   </div>
                   <button className="primary-action" disabled={submitting || !aiConfigured}>{submitting ? "AI分析中…" : aiConfigured ? "生成护理建议" : "等待配置合规模型服务"}</button>
                   {!aiConfigured && <p className="form-message">检索与双协议适配已完成。配置 AI_API_KEY、AI_BASE_URL、AI_MODEL、AI_API_PROTOCOL 和 AI_WEB_ACCESS_KEY 后即可接入百炼、Anthropic、OpenAI 或其他兼容服务。</p>}
@@ -461,7 +470,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                   <div className="ai-boundary"><strong>使用边界</strong><p>输出用于护理信息整理和复核，不提供疾病诊断、用药调整或紧急处置替代；发现高风险情况仍应执行机构既定应急流程。</p></div>
                 </article>
               </div>
-              <div className="validation-grid phase-validation"><Validation title="RAG检索实测" text={`跌倒、睡眠、生命体征、告警、评估共5类场景，当前命中率 ${ragValidation.rate}%。`} status={ragValidation.rate === 100 ? "通过" : "等待"} /><Validation title="模型接口适配" text="服务端同时支持Anthropic Messages与OpenAI Chat Completions，浏览器不接触模型密钥。" status="通过" /><Validation title="真实生成质量" text="需要可用于自建应用后端的合规模型Key，完成事实性、引用率和护理行动质量验证。" status={aiConfigured ? "通过" : "等待"} /></div>
+              <div className="validation-grid phase-validation"><Validation title="RAG检索实测" text={`跌倒、睡眠、生命体征、告警、评估共5类场景，当前命中率 ${ragValidation.rate}%。`} status={ragValidation.rate === 100 ? "通过" : "等待"} /><Validation title="模型接口适配" text="服务端同时支持Anthropic Messages与OpenAI Chat Completions，浏览器不接触模型密钥。" status="通过" /><Validation title="真实生成联调" text={aiEnvironment === "test" ? "测试模型已接通，输出必须由护理人员人工复核；正式上线前更换凭证。" : "等待正式模型服务配置。"} status={aiConfigured ? "通过" : "等待"} /></div>
             </section>
           )}
 
