@@ -118,7 +118,11 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /个人健康报告/);
   assert.match(dashboard, /今日护理计划/);
   assert.match(dashboard, /机构健康报告/);
-  assert.match(dashboard, /打印 \/ 导出PDF/);
+  assert.match(dashboard, /导出护理建议PDF/);
+  assert.match(dashboard, /导出详细PDF/);
+  assert.match(dashboard, /知识来源与引用依据/);
+  assert.match(dashboard, /护理员复核签字/);
+  assert.match(dashboard, /另存为PDF/);
   assert.match(dashboard, /问护理助手/);
   assert.match(dashboard, /本周报告/);
   assert.match(dashboard, /本月报告/);
