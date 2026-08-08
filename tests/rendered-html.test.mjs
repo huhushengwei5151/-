@@ -25,6 +25,7 @@ test("contains the complete care platform product shell", async () => {
     readFile(new URL("../lib/rag-knowledge.json", import.meta.url), "utf8"),
     readFile(new URL("../app/baseline.ts", import.meta.url), "utf8"),
   ]);
+  const styles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.match(page, /<Dashboard\s*\/>/);
   assert.match(engineeringPage, /portal="engineering"/);
   assert.match(dashboard, /护理工作端/);
@@ -144,6 +145,9 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /专业回复流程/);
   assert.match(dashboard, /事实 → 证据 → 风险 → 行动 → 安全复核/);
   assert.match(dashboard, /专业分层结果已生成/);
+  assert.match(styles, /visual-polish-v2/);
+  assert.match(styles, /focus-visible/);
+  assert.match(styles, /prefers-reduced-motion/);
   assert.match(dashboard, /已启用本地RAG兜底/);
   assert.match(layout, /安澜智慧看护中台/);
   assert.doesNotMatch(`${page}${dashboard}${layout}${packageJson}`, /codex-preview|Building your site|react-loading-skeleton/);
