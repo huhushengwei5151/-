@@ -70,6 +70,8 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /50000/);
   assert.match(aiApi, /本地RAG兜底/);
   assert.match(aiApi, /max_tokens: 1200/);
+  assert.match(aiApi, /离床只是雷达上报的床位状态/);
+  assert.match(aiApi, /生命雷达是非接触设备/);
   assert.match(aiValidationApi, /evaluateRag/);
   assert.match(aiEvaluation, /跌倒与离床/);
   assert.match(aiEvaluation, /睡眠与夜间体动/);
