@@ -74,6 +74,10 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /生命雷达是非接触设备/);
   assert.match(aiApi, /不得判断个体或群体“正常”“稳定”“处于范围内”“严重”/);
   assert.match(aiApi, /不得臆测指示灯、工作姿态、具体故障或现场整改结果/);
+  assert.match(aiApi, /detectUnsafeInference/);
+  assert.match(aiApi, /UNSUPPORTED_GROUP_STATUS/);
+  assert.match(aiApi, /UNSUPPORTED_PATHOLOGY/);
+  assert.match(aiApi, /本地RAG安全兜底/);
   assert.match(aiValidationApi, /evaluateRag/);
   assert.match(aiEvaluation, /跌倒与离床/);
   assert.match(aiEvaluation, /睡眠与夜间体动/);
