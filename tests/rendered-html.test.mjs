@@ -81,6 +81,7 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /测试环境 · 已内置服务端模型凭证/);
   assert.match(dashboard, /本站AI测试会话已自动启用/);
   assert.match(dashboard, /无需输入访问码/);
+  assert.match(dashboard, /care-analysis\?session=site-v1/);
   assert.match(aiApi, /anlan_ai_session/);
   assert.match(aiApi, /HttpOnly; Secure; SameSite=Strict/);
   assert.match(aiApi, /signSiteSession/);

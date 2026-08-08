@@ -142,7 +142,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
 
   useEffect(() => {
     if (view !== "ai") return;
-    void fetch("/api/ai/care-analysis").then((response) => response.json()).then((result) => {
+    void fetch("/api/ai/care-analysis?session=site-v1", { cache: "no-store" }).then((response) => response.json()).then((result) => {
       setAiConfigured(Boolean(result.data?.configured));
       setAiModel(result.data?.model || "provider-model");
       setAiProvider(result.data?.provider || "兼容模型服务");
@@ -218,7 +218,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
       const result = await response.json();
       if (result.code === 2002) {
         setAiSessionReady(false);
-        await fetch("/api/ai/care-analysis", { cache: "no-store" }).then((item) => item.json()).then((sessionResult) => setAiSessionReady(Boolean(sessionResult.data?.siteSession))).catch(() => setAiSessionReady(false));
+        await fetch("/api/ai/care-analysis?session=site-v1", { cache: "no-store" }).then((item) => item.json()).then((sessionResult) => setAiSessionReady(Boolean(sessionResult.data?.siteSession))).catch(() => setAiSessionReady(false));
         setAiResult("本站AI测试会话已自动刷新，请点击“重新生成护理建议”。");
         return;
       }
