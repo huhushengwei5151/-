@@ -40,8 +40,23 @@ function Metric({ label, value, note, tone }: { label: string; value: string; no
   );
 }
 
-export default function Dashboard() {
-  const [view, setView] = useState<View>("overview");
+function buildResidentAiContext(person: string) {
+  const device = devices.find((item) => item.person === person) ?? devices[0];
+  const alerts = baselineAlerts.filter((item) => item.person === device.person);
+  return [
+    `对象：${device.person}；房间床位：${device.room}；健康数据来源：${device.id}`,
+    `最近记录：心率 ${device.heart} 次/分，呼吸 ${device.breath} 次/分，状态 ${device.bed}，最后记录 ${device.lastSeen}`,
+    `7天记录量：${device.records.toLocaleString()} 条；分钟记录完整率：${device.quality}%（数据缺失可能来自断网、遮挡、安装位置或补传）`,
+    `该对象已识别事件：${alerts.length ? alerts.map((item) => `${item.level}风险｜${item.title}｜${item.detail}｜${item.time}`).join("；") : "基线周期内无规则事件"}`,
+    `机构7天参照：平均心率 ${dailyBaseline.reduce((sum, item) => sum + item.heartAvg, 0) / dailyBaseline.length} 次/分；平均呼吸 ${dailyBaseline.reduce((sum, item) => sum + item.breathAvg, 0) / dailyBaseline.length} 次/分。该数值仅用于机构背景，不能代替个人基线。`,
+    `数据周期：2026-07-26至2026-08-02；08-02仅统计至18:07。请区分真实健康异常、数据质量问题和部分日统计。`,
+    `输出要求：引用具体数据；给出事实、风险级别、护理员可执行动作、观察项、升级条件、人工复核项和数据局限；不得诊断或调整用药。`,
+  ].join("\n");
+}
+
+export default function Dashboard({ portal = "care" }: { portal?: "care" | "engineering" }) {
+  const activeNav = portal === "care" ? primaryNav : supportNav;
+  const [view, setView] = useState<View>(portal === "care" ? "overview" : "ingest");
   const [query, setQuery] = useState("");
   const [acknowledged, setAcknowledged] = useState<number[]>([]);
   const [replay, setReplay] = useState(0);
@@ -53,8 +68,12 @@ export default function Dashboard() {
   const [registeredDevice, setRegisteredDevice] = useState("");
   const [registeredSecret, setRegisteredSecret] = useState("");
   const [aiConfigured, setAiConfigured] = useState(false);
-  const [aiModel, setAiModel] = useState("qwen-plus");
+  const [aiModel, setAiModel] = useState("qwen3.7-plus");
   const [aiResult, setAiResult] = useState("");
+  const [aiResident, setAiResident] = useState(devices[2]?.person ?? devices[0].person);
+  const [aiContext, setAiContext] = useState(buildResidentAiContext(devices[2]?.person ?? devices[0].person));
+  const [aiSources, setAiSources] = useState<Array<{ ref: string; source: string; locator: string; title: string }>>([]);
+  const [ragStats, setRagStats] = useState({ chunks: 0, sources: 0, characters: 0 });
   const [adapterCounters, setAdapterCounters] = useState<Array<{ adapter: string; status: string; count: number }>>([]);
   const [commandCounts, setCommandCounts] = useState<Array<{ status: string; count: number }>>([]);
   const [recentCommands, setRecentCommands] = useState<Array<{ command_id: string; device_id: string; command_type: string; status: string; attempts: number; max_attempts: number; last_failure_reason: string | null }>>([]);
@@ -99,7 +118,8 @@ export default function Dashboard() {
     if (view !== "ai") return;
     void fetch("/api/ai/care-analysis").then((response) => response.json()).then((result) => {
       setAiConfigured(Boolean(result.data?.configured));
-      setAiModel(result.data?.model || "qwen-plus");
+      setAiModel(result.data?.model || "qwen3.7-plus");
+      setRagStats(result.data?.rag || { chunks: 0, sources: 0, characters: 0 });
     }).catch(() => setAiConfigured(false));
   }, [view]);
 
@@ -148,7 +168,7 @@ export default function Dashboard() {
   async function submitAi(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
-    setAiResult("");
+    setAiResult(""); setAiSources([]);
     const form = new FormData(event.currentTarget);
     const response = await fetch("/api/ai/care-analysis", {
       method: "POST",
@@ -158,6 +178,7 @@ export default function Dashboard() {
     const result = await response.json();
     setSubmitting(false);
     setAiResult(result.code === 0 ? result.data.content : `暂时无法生成：${result.msg}`);
+    if (result.code === 0) setAiSources(result.data.sources ?? []);
   }
 
   async function submitProfile(event: FormEvent<HTMLFormElement>) {
@@ -211,27 +232,21 @@ export default function Dashboard() {
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-symbol"><i /><i /><i /></span>
-          <div><strong>安澜</strong><span>智慧看护中台</span></div>
+          <div><strong>安澜</strong><span>{portal === "care" ? "护理工作端" : "系统工程端"}</span></div>
         </div>
-        <nav aria-label="护理功能导航">
-          <span className="nav-section">护理工作</span>
-          {primaryNav.map((item) => (
+        <nav aria-label={portal === "care" ? "护理功能导航" : "系统工程导航"}>
+          <span className="nav-section">{portal === "care" ? "护理工作" : "系统与设备"}</span>
+          {activeNav.map((item) => (
             <button key={item.key} className={view === item.key ? "active" : ""} onClick={() => setView(item.key)}>
               <span className={`nav-glyph glyph-${item.key}`} aria-hidden="true" />
               {item.label}
               {item.key === "alerts" && openAlerts.length > 0 && <b>{openAlerts.length}</b>}
             </button>
           ))}
-          <span className="nav-section support">系统支撑</span>
-          {supportNav.map((item) => (
-            <button key={item.key} className={view === item.key ? "active" : ""} onClick={() => setView(item.key)}>
-              <span className={`nav-glyph glyph-${item.key}`} aria-hidden="true" />{item.label}
-            </button>
-          ))}
         </nav>
         <div className="sidebar-foot">
           <div className="system-health"><Dot /><span>健康数据已更新</span></div>
-          <small>数据基线 · 2026-07-26—08-02</small>
+          <small>{portal === "care" ? "数据基线 · 2026-07-26—08-02" : "设备写入与控制受密钥保护"}</small>
         </div>
       </aside>
 
@@ -242,6 +257,7 @@ export default function Dashboard() {
             <h1>{nav.find((item) => item.key === view)?.label}</h1>
           </div>
           <div className="top-actions">
+            <a className="portal-switch" href={portal === "care" ? "/engineering" : "/"}>{portal === "care" ? "进入系统工程端" : "返回护理工作端"}</a>
             <span className="timestamp"><Dot />基线截至 2026-08-02 18:07</span>
             <span className="baseline-chip">脱敏真实数据</span>
             <button className="avatar" aria-label="当前用户：值班护理员">护</button>
@@ -420,26 +436,27 @@ export default function Dashboard() {
 
           {view === "ai" && (
             <section className="ai-page">
-              <div className="page-intro"><div><span className="section-kicker">赛题2 · 千问能力预留</span><h2>AI护理助手</h2><p>基于已选长者的健康数据生成护理摘要、风险复核清单和交班建议，不替代医护诊断。</p></div><span className={`ai-status ${aiConfigured ? "ready" : "waiting"}`}><Dot tone={aiConfigured ? "green" : "amber"} />{aiConfigured ? `${aiModel} 已接通` : "接口已就绪 · 凭证待配置"}</span></div>
+              <div className="page-intro"><div><span className="section-kicker">赛题2 · 千问 + 本地RAG</span><h2>AI护理助手</h2><p>结合长者健康数据、护理规范、评估量表和雷达操作知识，生成可追溯的护理摘要与行动建议。</p></div><span className={`ai-status ${aiConfigured ? "ready" : "waiting"}`}><Dot tone={aiConfigured ? "green" : "amber"} />{aiConfigured ? `${aiModel} 已接通` : "RAG已就绪 · 合规模型凭证待配置"}</span></div>
+              <div className="rag-summary"><span><strong>{ragStats.sources}</strong> 个知识来源</span><span><strong>{ragStats.chunks}</strong> 个检索片段</span><span><strong>{ragStats.characters.toLocaleString()}</strong> 字护理知识</span><span>回答附来源与章节定位</span></div>
               <div className="ai-layout">
                 <form className="panel ai-form" onSubmit={submitAi}>
                   <div className="panel-head"><div><span className="section-kicker">护理任务</span><h3>生成辅助建议</h3></div><span className="model-chip">{aiModel}</span></div>
                   <div className="form-grid">
-                    <label><span>分析对象</span><select name="residentId" defaultValue="长者03">{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label>
+                    <label><span>分析对象</span><select name="residentId" value={aiResident} onChange={(event) => { setAiResident(event.target.value); setAiContext(buildResidentAiContext(event.target.value)); }}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label>
                     <label><span>任务类型</span><select name="task" defaultValue="risk_summary"><option value="daily_report">当日护理摘要</option><option value="weekly_report">7天趋势小结</option><option value="risk_summary">风险复核清单</option><option value="care_plan">护理行动建议</option></select></label>
-                    <label className="form-wide"><span>健康数据与护理上下文 *</span><textarea name="context" rows={9} required defaultValue={"数据周期：2026-07-26至2026-08-02\n心率：存在连续低值，请复核测量与设备佩戴情况\n呼吸：出现低值记录\n在离床：当前离床活动\n数据质量：分钟序列存在间隔，需区分真实异常与断传\n要求：仅基于上述数据，输出需要护理员核实的事项和建议优先级。"} /></label>
+                    <label className="form-wide"><span>健康数据与护理上下文 *</span><textarea name="context" rows={11} required value={aiContext} onChange={(event) => setAiContext(event.target.value)} /></label>
                     <label className="form-wide"><span>AI访问码 *</span><input name="accessKey" type="password" required autoComplete="off" placeholder="用于保护公开网页上的计费调用" /></label>
                   </div>
                   <button className="primary-action" disabled={submitting || !aiConfigured}>{submitting ? "千问分析中…" : aiConfigured ? "生成护理建议" : "等待配置千问服务"}</button>
-                  {!aiConfigured && <p className="form-message">服务端路由与页面已完成。配置 QWEN_API_KEY、QWEN_BASE_URL 和 AI_WEB_ACCESS_KEY 后即可启用。</p>}
+                  {!aiConfigured && <p className="form-message">Anthropic 兼容协议与本地 RAG 已完成。配置合规的百炼应用端 QWEN_API_KEY、QWEN_BASE_URL 和 AI_WEB_ACCESS_KEY 后即可启用。</p>}
                 </form>
                 <article className="panel ai-result">
                   <div className="panel-head"><div><span className="section-kicker">结构化输出</span><h3>护理辅助结果</h3></div></div>
-                  {aiResult ? <div className="ai-output">{aiResult}</div> : <div className="ai-empty"><span>AI</span><strong>尚未生成结果</strong><p>建议先核对数据完整性，再让AI提炼异常、证据、优先级和护理行动。系统提示词会限制模型只使用所提供的数据。</p></div>}
+                  {aiResult ? <><div className="ai-output">{aiResult}</div>{aiSources.length > 0 && <div className="ai-source-list"><strong>本次检索来源</strong>{aiSources.map((source) => <div key={`${source.ref}-${source.source}-${source.locator}`}><b>[{source.ref}]</b><span>{source.source}<small>{source.locator} · {source.title}</small></span></div>)}</div>}</> : <div className="ai-empty"><span>AI</span><strong>尚未生成结果</strong><p>系统将先从护理规范、评估量表、岗位流程、告警场景和雷达操作文档中检索，再让模型基于住户数据生成带来源的建议。</p></div>}
                   <div className="ai-boundary"><strong>使用边界</strong><p>输出用于护理信息整理和复核，不提供疾病诊断、用药调整或紧急处置替代；发现高风险情况仍应执行机构既定应急流程。</p></div>
                 </article>
               </div>
-              <div className="validation-grid phase-validation"><Validation title="服务端代理" text="浏览器不接触千问密钥，统一由服务端调用百炼。" status="通过" /><Validation title="计费接口保护" text="公开网页使用独立AI访问码，避免匿名消耗额度。" status="通过" /><Validation title="真实模型联调" text="等待百炼工作空间地址、API Key和访问码配置。" status={aiConfigured ? "通过" : "等待"} /></div>
+              <div className="validation-grid phase-validation"><Validation title="服务端代理" text="浏览器不接触千问密钥，统一由服务端调用百炼。" status="通过" /><Validation title="计费接口保护" text="公开网页使用独立AI访问码，避免匿名消耗额度。" status="通过" /><Validation title="真实模型联调" text="等待可用于自建应用后端的百炼工作空间地址、API Key 和访问码。" status={aiConfigured ? "通过" : "等待"} /></div>
             </section>
           )}
 
@@ -574,8 +591,8 @@ export default function Dashboard() {
         </div>
       </main>
 
-      <nav className="mobile-nav" aria-label="移动端护理导航">
-        {primaryNav.map((item) => <button key={item.key} className={view === item.key ? "active" : ""} onClick={() => setView(item.key)}>{item.short}{item.key === "alerts" && openAlerts.length > 0 && <b>{openAlerts.length}</b>}</button>)}
+      <nav className={`mobile-nav mobile-${portal}`} aria-label={portal === "care" ? "移动端护理导航" : "移动端系统工程导航"}>
+        {activeNav.map((item) => <button key={item.key} className={view === item.key ? "active" : ""} onClick={() => setView(item.key)}>{item.short}{item.key === "alerts" && openAlerts.length > 0 && <b>{openAlerts.length}</b>}</button>)}
       </nav>
     </div>
   );

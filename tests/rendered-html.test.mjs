@@ -3,8 +3,9 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 test("contains the complete care platform product shell", async () => {
-  const [page, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, aiApi, adapters, commands, runtime, tcpGateway] = await Promise.all([
+  const [page, engineeringPage, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, aiApi, adapters, commands, runtime, tcpGateway, ragCode, ragJson] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/engineering/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/Dashboard.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
@@ -16,8 +17,14 @@ test("contains the complete care platform product shell", async () => {
     readFile(new URL("../app/api/v2/commands/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../gateways/tcp24/server.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../lib/rag.ts", import.meta.url), "utf8"),
+    readFile(new URL("../lib/rag-knowledge.json", import.meta.url), "utf8"),
   ]);
   assert.match(page, /<Dashboard\s*\/>/);
+  assert.match(engineeringPage, /portal="engineering"/);
+  assert.match(dashboard, /护理工作端/);
+  assert.match(dashboard, /系统工程端/);
+  assert.match(dashboard, /href=\{portal === "care" \? "\/engineering" : "\/"\}/);
   assert.match(dashboard, /3位长者需要重点复核/);
   assert.match(dashboard, /护理工作台/);
   assert.match(dashboard, /长者健康档案/);
@@ -38,7 +45,15 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /QWEN_BASE_URL/);
   assert.match(aiApi, /AI_WEB_ACCESS_KEY/);
   assert.match(aiApi, /\/chat\/completions/);
+  assert.match(aiApi, /\/v1\/messages/);
+  assert.match(aiApi, /x-api-key/);
+  assert.match(aiApi, /retrieveKnowledge/);
+  assert.match(aiApi, /sources:/);
   assert.match(aiApi, /不得进行疾病诊断/);
+  assert.match(ragCode, /knowledgeStats/);
+  const knowledge = JSON.parse(ragJson);
+  assert.ok(knowledge.length >= 300);
+  assert.ok(new Set(knowledge.map((item) => item.source)).size >= 15);
   assert.match(dashboard, /第二阶段 · 标准事件总线/);
   assert.match(dashboard, /第三阶段 · 设备控制闭环/);
   assert.match(adapters, /parseTcp24/);

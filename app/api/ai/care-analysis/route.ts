@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { knowledgeStats, retrieveKnowledge } from "../../../../lib/rag";
 
 type CareTask = "daily_report" | "weekly_report" | "risk_summary" | "care_plan";
 type CareRequest = { task?: CareTask; residentId?: string; context?: string };
@@ -16,13 +17,14 @@ function runtimeConfig() {
     apiKey: runtime.QWEN_API_KEY,
     baseUrl: runtime.QWEN_BASE_URL,
     accessKey: runtime.AI_WEB_ACCESS_KEY,
-    model: runtime.QWEN_MODEL || "qwen-plus",
+    model: runtime.QWEN_MODEL || "qwen3.7-plus",
+    protocol: runtime.QWEN_API_PROTOCOL || (runtime.QWEN_BASE_URL?.includes("/apps/anthropic") ? "anthropic" : "openai"),
   };
 }
 
 export async function GET() {
   const config = runtimeConfig();
-  return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), model: config.model, provider: "Alibaba Cloud Model Studio / Qwen" } });
+  return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), model: config.model, protocol: config.protocol, provider: "Alibaba Cloud Model Studio / Qwen", rag: knowledgeStats() } });
 }
 
 export async function POST(request: Request) {
@@ -49,27 +51,29 @@ export async function POST(request: Request) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
-    const endpoint = `${config.baseUrl.replace(/\/$/, "")}/chat/completions`;
+    const evidence = retrieveKnowledge(`${taskLabels[task]} ${input.residentId || ""} ${context}`, 8);
+    const evidenceText = evidence.map((item, index) => `[来源${index + 1}] ${item.source}｜${item.locator}｜${item.title}\n${item.text}`).join("\n\n");
+    const system = `你是养老机构护理员的AI信息整理助手。只能依据住户数据和检索资料作答，不得补造事实。\n输出结构：1.健康结论；2.数据证据；3.按高/中/低排序的护理行动（明确时间、动作、观察项和升级条件）；4.需要人工复核；5.数据局限；6.参考知识。\n引用知识时使用[来源1]格式；不得把知识库的一般规则冒充为该住户已发生的事实。不得进行疾病诊断、擅自调整用药或替代紧急处置。发现跌倒、意识异常、持续严重生命体征异常等情况，应提示立即执行机构应急流程并联系医护人员。`;
+    const user = `任务：${taskLabels[task]}\n对象：${input.residentId?.trim() || "未指定"}\n\n【住户健康数据与护理上下文】\n${context}\n\n【检索到的护理知识】\n${evidenceText}`;
+    const endpoint = config.protocol === "anthropic" ? `${config.baseUrl.replace(/\/$/, "")}/v1/messages` : `${config.baseUrl.replace(/\/$/, "")}/chat/completions`;
+    const requestBody = config.protocol === "anthropic" ? {
+      model: config.model, max_tokens: 1800, temperature: 0.2, thinking: { type: "disabled" }, system, messages: [{ role: "user", content: user }],
+    } : {
+      model: config.model, temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    };
     const upstream = await fetch(endpoint, {
       method: "POST",
-      headers: { "authorization": `Bearer ${config.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        model: config.model,
-        temperature: 0.2,
-        messages: [
-          { role: "system", content: "你是养老机构护理员的AI信息整理助手。只能依据用户提供的数据作答，不得补造事实。输出必须包含：观察到的事实、需要人工核实的事项、按高/中/低标注的护理优先级、建议行动、数据局限。不得进行疾病诊断、用药调整或替代紧急处置；证据不足时明确说明不确定。" },
-          { role: "user", content: `任务：${taskLabels[task]}\n对象：${input.residentId?.trim() || "未指定"}\n以下为健康数据和护理上下文：\n${context}` },
-        ],
-      }),
+      headers: config.protocol === "anthropic" ? { "x-api-key": config.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" } : { "authorization": `Bearer ${config.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify(requestBody),
       signal: controller.signal,
     });
-    const payload = await upstream.json() as { id?: string; choices?: Array<{ message?: { content?: string } }>; error?: { message?: string } };
+    const payload = await upstream.json() as { id?: string; content?: Array<{ type?: string; text?: string }>; choices?: Array<{ message?: { content?: string } }>; error?: { message?: string } };
     if (!upstream.ok) {
       return Response.json({ code: 2500, msg: payload.error?.message || "千问上游调用失败", data: null }, { status: 502 });
     }
-    const content = payload.choices?.[0]?.message?.content;
+    const content = config.protocol === "anthropic" ? payload.content?.find((item) => item.type === "text")?.text : payload.choices?.[0]?.message?.content;
     if (!content) return Response.json({ code: 2501, msg: "千问未返回可用文本", data: null }, { status: 502 });
-    return Response.json({ code: 0, msg: "success", data: { content, model: config.model, requestId: payload.id || null } });
+    return Response.json({ code: 0, msg: "success", data: { content, model: config.model, protocol: config.protocol, requestId: payload.id || null, sources: evidence.map((item, index) => ({ ref: `来源${index + 1}`, source: item.source, locator: item.locator, title: item.title })) } });
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "AbortError";
     return Response.json({ code: timedOut ? 2502 : 2500, msg: timedOut ? "千问调用超时" : "千问调用异常", data: null }, { status: 502 });
