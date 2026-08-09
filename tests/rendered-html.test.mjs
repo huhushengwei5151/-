@@ -83,6 +83,8 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /personalizationRules/);
   assert.match(aiApi, /每条护理建议必须写出当前长者名称/);
   assert.match(aiApi, /机构均值只能描述/);
+  assert.match(aiApi, /本地RAG个体化复核版本/);
+  assert.match(aiApi, /upstreamFallback/);
   assert.match(dashboard, /补充个体护理资料/);
   assert.match(dashboard, /待人工补充/);
   assert.match(dashboard, /individualAiContext/);

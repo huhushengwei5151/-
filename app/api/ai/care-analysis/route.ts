@@ -106,9 +106,23 @@ function sourceList(evidence: ReturnType<typeof retrieveKnowledge>) {
   return evidence.map((item, index) => ({ ref: `来源${index + 1}`, source: item.source, locator: item.locator, title: item.title }));
 }
 
-function fallbackContent(input: CareRequest, context: string, evidence: ReturnType<typeof retrieveKnowledge>, reason: "timeout" | "safety" = "timeout") {
+function contextSection(context: string, label: string) {
+  return context.match(new RegExp(`【${label}】([^【]+)`))?.[1]?.trim() || "未提供";
+}
+
+function fallbackContent(input: CareRequest, context: string, evidence: ReturnType<typeof retrieveKnowledge>, reason: "timeout" | "safety" | "upstream" = "timeout") {
   const references = evidence.slice(0, 4).map((item, index) => `- [来源${index + 1}] ${item.source}｜${item.locator}｜${item.title}`).join("\n");
-  const explanation = reason === "safety" ? "模型初稿包含缺少数据依据的健康判断，已由证据安全闸门拦截。以下为本地RAG生成的安全复核版本。" : "模型未在等待窗口内返回。以下为本地RAG生成的临时复核版本，可稍后重新生成完整结果。";
+  const explanation = reason === "safety" ? "模型初稿包含缺少数据依据的健康判断，已由证据安全闸门拦截。以下为本地RAG生成的安全复核版本。" : reason === "upstream" ? "上游模型服务当前不可用，已自动切换为本地RAG个体化复核版本。" : "模型未在等待窗口内返回，已自动切换为本地RAG个体化复核版本。";
+  if (input.task === "personal_report" || input.task === "quick_qa") {
+    const resident = input.residentId?.trim() || "当前长者";
+    const snapshot = contextSection(context, "当前个体快照");
+    const night = contextSection(context, "该对象夜间数据");
+    const events = contextSection(context, "该对象已识别事件");
+    const quality = contextSection(context, "该对象数据可用性");
+    const confirmed = contextSection(context, "护理员人工补充的个体资料");
+    const missing = contextSection(context, "个体护理资料缺口");
+    return `### 生成说明\n${explanation}\n\n### 个体资料卡\n**对象：** ${resident}\n\n[住户数据] ${snapshot}\n\n### 该对象的主要护理关注\n- **${resident}｜已识别事件：** [住户数据] ${events}\n- **${resident}｜夜间情况：** [住户数据] ${night}\n- **${resident}｜数据可用性：** [住户数据] ${quality}\n\n### 针对性护理行动清单\n- **${resident}｜事件复核：** 依据上述已识别事件，本班次核对原始记录并现场观察当前状态；完成标准为记录事件时间、原始值、观察结果和处理状态。\n- **${resident}｜个体照护：** 依据护理员已确认资料“${confirmed}”，执行相应协助，并把执行情况写入护理记录；不得将未提供的能力或病史写成事实。\n- **${resident}｜数据复核：** 依据上述数据可用性，区分健康事件和断传、遮挡、安装位置或补传问题；数据与现场不一致时转交系统工程端复核。\n\n### 升级条件\n现场发现高风险情况时，立即执行机构既定流程并联系医护人员；无机构依据时不新增数值阈值。\n\n### 待人工补充资料\n[住户数据] ${missing}\n\n### 数据质量与局限\n本版本只整理页面数据、护理员确认资料和本地知识，不提供疾病诊断、用药调整或紧急处置替代。\n\n### 检索来源\n${references}`;
+  }
   return `### 生成说明\n${explanation}\n\n### 数据事实\n**分析对象：** ${input.residentId?.trim() || "未指定对象"}\n\n[住户数据] ${context}\n\n### 护理复核重点\n- 核对原始记录中的对象、设备、事件时间和值，区分健康事件、数据质量问题和设备问题。\n- 结合现场观察确认长者当前状态，不把设备数据单独作为健康结论。\n- 对页面标记的重点对象优先完成人工复核，并记录事实依据。\n\n### 护理员可执行动作\n- 本班次完成长者状态观察，并将客观结果写入护理记录。\n- 若设备数据与现场情况不一致，记录差异并转交系统工程端检查安装、遮挡、供电、网络、断传或补传。\n- 若现场发现高风险情况，立即执行机构既定流程并联系医护人员。\n\n### 完成与交班标准\n- 已记录复核对象、事件时间、原始数据、现场观察和后续处理状态。\n- 未完成事项应明确交接给下一班次，不把待确认信息写成已确认事实。\n\n### 使用边界\n本结果仅依据页面健康数据和本地知识检索生成，不提供疾病诊断、用药调整或紧急处置替代。\n\n### 检索来源\n${references}`;
 }
 
@@ -173,7 +187,7 @@ export async function POST(request: Request) {
     });
     const payload = await upstream.json() as { id?: string; content?: Array<{ type?: string; text?: string }>; choices?: Array<{ message?: { content?: string } }>; error?: { message?: string } };
     if (!upstream.ok) {
-      return Response.json({ code: 2500, msg: payload.error?.message || "AI上游调用失败", data: null }, { status: 502 });
+      return Response.json({ code: 0, msg: "AI upstream unavailable; local RAG fallback returned", data: { content: fallbackContent(input, context, evidence, "upstream"), provider: "本地RAG上游异常兜底", model: config.model, protocol: "local-rag", promptVersion, responseMethod: "五层个体化护理模板上游异常兜底", requestId: payload.id || null, sources, fallback: true, upstreamFallback: true, elapsedMs: Date.now() - startedAt } }, { headers: { "cache-control": "no-store" } });
     }
     const content = config.protocol === "anthropic" ? payload.content?.find((item) => item.type === "text")?.text : payload.choices?.[0]?.message?.content;
     if (!content) return Response.json({ code: 2501, msg: "AI模型未返回可用文本", data: null }, { status: 502 });
