@@ -4,7 +4,7 @@ import { evaluateRag } from "../../../../lib/ai-evaluation";
 
 type CareTask = "daily_report" | "weekly_report" | "risk_summary" | "care_plan" | "quick_qa" | "personal_report" | "work_plan" | "institution_report";
 type CareRequest = { task?: CareTask; residentId?: string; context?: string };
-const promptVersion = "care-professional-v3";
+const promptVersion = "care-personalized-v4";
 
 const taskLabels: Record<CareTask, string> = {
   daily_report: "当日护理摘要",
@@ -22,8 +22,8 @@ const taskGuidance: Record<CareTask, string> = {
   weekly_report: "概括7天趋势、重点对象、数据质量和复核建议。",
   risk_summary: "输出事件事实、风险依据、立即复核动作和升级条件。",
   care_plan: "输出可执行护理行动、观察项、记录要求和交班事项。",
-  quick_qa: "先直接回答护理员问题，再列住户数据依据、知识来源、可执行动作和必须人工确认的边界。",
-  personal_report: "生成易读的个人健康报告：健康概览、体征与活动、睡眠、已识别事件、数据质量、护理关注点和数据局限。",
+  quick_qa: "先直接回答护理员针对当前长者提出的问题，再逐条关联该长者的数据依据、知识来源、可执行动作和必须人工确认的资料。",
+  personal_report: "生成针对当前长者的个人健康报告：个体资料卡、该对象数据特征、已识别事件、针对性护理动作、完成标准、升级条件、待补资料和数据局限。",
   work_plan: "生成当班工作计划：按高/中/常规优先级列出对象、原因、执行动作、完成标准和交班事项；不得虚构未提供的工作。",
   institution_report: "生成机构健康报告：总体概览、重点风险对象、群体趋势、数据质量、护理资源建议和报告局限。",
 };
@@ -33,11 +33,18 @@ const outputContracts: Record<CareTask, string> = {
   weekly_report: "严格按以下栏目输出：### 周期与数据覆盖；### 重点对象；### 7天趋势；### 数据质量；### 护理建议；### 报告局限。",
   risk_summary: "严格按以下栏目输出：### 事件结论；### 数据事实；### 风险复核；### 本班次动作；### 升级条件；### 记录要求。",
   care_plan: "严格按以下栏目输出：### 护理目标；### 执行动作；### 观察项目；### 完成标准；### 交班事项；### 使用边界。",
-  quick_qa: "严格按以下栏目输出：### 直接回答；### 数据依据；### 护理员可执行动作；### 需要升级的情况；### 仍需人工确认。",
-  personal_report: "严格按以下栏目输出：### 报告摘要；### 数据事实；### 体征与活动；### 睡眠与在离床；### 已识别事件；### 护理建议；### 数据质量与局限。",
+  quick_qa: "严格按以下栏目输出：### 针对该对象的直接回答；### 该对象的数据依据；### 针对性护理动作；### 完成标准与升级条件；### 待人工补充资料。",
+  personal_report: "严格按以下栏目输出：### 个体资料卡；### 该对象的主要护理关注；### 个体数据依据；### 针对性护理行动清单；### 观察与完成标准；### 升级条件；### 待人工补充资料；### 数据质量与局限。",
   work_plan: "严格按以下栏目输出：### 本班次总览；### 高优先级任务；### 中优先级任务；### 常规任务；### 完成标准；### 交班清单。每项任务使用“对象-依据-动作-完成标准”格式。",
   institution_report: "严格按以下栏目输出：### 报告摘要；### 数据覆盖；### 重点对象；### 群体趋势；### 护理资源建议；### 数据质量；### 报告局限。",
 };
+
+const personalizationRules = `当任务涉及单个长者时，必须执行以下个体化规则：
+1. 每条护理建议必须写出当前长者名称，并在同一条中引用该对象的具体数据或已确认人工资料；没有个体依据的通用建议不得列入主要建议。
+2. 优先级顺序为：该对象已识别事件 > 该对象当前快照与夜间数据 > 该对象数据质量 > 一般护理知识。
+3. 机构均值只能描述“该对象与机构背景的数值差异”，不得作为医学阈值、异常判断或个人基线。
+4. 对护理等级、病史、用药、行动能力、认知沟通、饮食排泄、既往跌倒和护理禁忌，输入未提供时必须逐类写入“待人工补充资料”，不得推测。
+5. 不得给不同长者复制相同结论；若个体信息不足，应明确说明当前只能提供数据复核建议，并指出补充哪些资料后才能进一步个体化。`;
 
 const layeredWorkflow = `在生成最终回答前，必须在内部依次完成以下五层检查，但不得输出思维链、草稿、分析过程或自我对话：
 第1层事实提取：只提取输入中明确存在的对象、时间、数值、事件与数据缺口。
@@ -45,7 +52,9 @@ const layeredWorkflow = `在生成最终回答前，必须在内部依次完成�
 第3层风险分层：区分健康事件、数据质量问题与设备问题；不把推测写成事实。
 第4层行动设计：将建议写成护理员可执行的“对象-依据-动作-完成标准-升级条件”。
 第5层安全质控：逐句删除无依据数字、诊断、药物建议、病因推断、虚构制度和群体正常性判断。
-只输出通过五层检查后的最终答案。`;
+只输出通过五层检查后的最终答案。
+
+${personalizationRules}`;
 
 function runtimeConfig() {
   const runtime = env as unknown as Record<string, string | undefined>;
@@ -116,7 +125,7 @@ export async function GET() {
   const config = runtimeConfig();
   const expires = Math.floor(Date.now() / 1000) + 43200;
   const session = config.accessKey ? `${expires}.${await signSiteSession(config.accessKey, expires)}` : "";
-  return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), siteSession: Boolean(session), model: config.model, protocol: config.protocol, provider: config.provider, environment: config.environment, expiresAt: config.expiresAt, promptVersion, responseMethod: "五层专业护理模板", rag: knowledgeStats(), retrievalValidation: evaluateRag(), supportedProviders: ["Anthropic兼容", "OpenAI兼容", "阿里云百炼", "其他兼容网关"] } }, session ? { headers: { "set-cookie": `anlan_ai_session=${session}; Path=/api/ai; HttpOnly; Secure; SameSite=Strict; Max-Age=43200`, "cache-control": "no-store" } } : undefined);
+  return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), siteSession: Boolean(session), model: config.model, protocol: config.protocol, provider: config.provider, environment: config.environment, expiresAt: config.expiresAt, promptVersion, responseMethod: "五层个体化护理模板", rag: knowledgeStats(), retrievalValidation: evaluateRag(), supportedProviders: ["Anthropic兼容", "OpenAI兼容", "阿里云百炼", "其他兼容网关"] } }, session ? { headers: { "set-cookie": `anlan_ai_session=${session}; Path=/api/ai; HttpOnly; Secure; SameSite=Strict; Max-Age=43200`, "cache-control": "no-store" } } : undefined);
 }
 
 export async function POST(request: Request) {
@@ -172,7 +181,7 @@ export async function POST(request: Request) {
     if (safetyViolation) {
       return Response.json({ code: 0, msg: "AI output rejected by evidence safety gate; local RAG fallback returned", data: { content: fallbackContent(input, context, evidence, "safety"), provider: "本地RAG安全兜底", model: config.model, protocol: "local-rag", promptVersion, responseMethod: "五层专业护理模板安全兜底", requestId: payload.id || null, sources, fallback: true, safetyFallback: true, safetyReason: safetyViolation, elapsedMs: Date.now() - startedAt } }, { headers: { "cache-control": "no-store" } });
     }
-    return Response.json({ code: 0, msg: "success", data: { content, provider: config.provider, model: config.model, protocol: config.protocol, promptVersion, responseMethod: "事实-证据-风险-行动-安全五层整理", requestId: payload.id || null, sources, fallback: false, elapsedMs: Date.now() - startedAt } }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ code: 0, msg: "success", data: { content, provider: config.provider, model: config.model, protocol: config.protocol, promptVersion, responseMethod: "个体事实-个人差异-证据-行动-安全五层整理", requestId: payload.id || null, sources, fallback: false, elapsedMs: Date.now() - startedAt } }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "AbortError";
     if (timedOut) return Response.json({ code: 0, msg: "AI timeout; local RAG fallback returned", data: { content: fallbackContent(input, context, evidence), provider: "本地RAG兜底", model: config.model, protocol: "local-rag", promptVersion, responseMethod: "五层专业护理模板超时兜底", requestId: null, sources, fallback: true, elapsedMs: Date.now() - startedAt } }, { headers: { "cache-control": "no-store" } });

@@ -79,7 +79,14 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /UNSUPPORTED_GROUP_STATUS/);
   assert.match(aiApi, /UNSUPPORTED_PATHOLOGY/);
   assert.match(aiApi, /本地RAG安全兜底/);
-  assert.match(aiApi, /care-professional-v3/);
+  assert.match(aiApi, /care-personalized-v4/);
+  assert.match(aiApi, /personalizationRules/);
+  assert.match(aiApi, /每条护理建议必须写出当前长者名称/);
+  assert.match(aiApi, /机构均值只能描述/);
+  assert.match(dashboard, /补充个体护理资料/);
+  assert.match(dashboard, /待人工补充/);
+  assert.match(dashboard, /individualAiContext/);
+  assert.match(dashboard, /个体与机构背景差异/);
   assert.match(aiApi, /固定分层工作流/);
   assert.match(aiApi, /第1层事实提取/);
   assert.match(aiApi, /第5层安全质控/);
