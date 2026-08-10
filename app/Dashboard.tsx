@@ -50,6 +50,53 @@ function Metric({ label, value, note, tone }: { label: string; value: string; no
   );
 }
 
+const careHeadingLabels: Record<string, { label: string; hint: string; tone: string }> = {
+  "生成说明": { label: "本次生成说明", hint: "先了解建议是怎样生成的", tone: "info" },
+  "个体资料卡": { label: "先确认长者", hint: "核对姓名、床位和当前记录", tone: "person" },
+  "该对象的主要护理关注": { label: "本班次先关注", hint: "先处理有事件、有变化的项目", tone: "focus" },
+  "个体数据依据": { label: "为什么这样建议", hint: "每项建议都对应本人数据", tone: "evidence" },
+  "针对性护理行动清单": { label: "现在要做什么", hint: "按顺序完成并记录", tone: "action" },
+  "观察与完成标准": { label: "怎样算完成", hint: "留下客观观察和处理记录", tone: "done" },
+  "升级条件": { label: "什么情况要马上上报", hint: "出现高风险情况时按机构流程处理", tone: "urgent" },
+  "待人工补充资料": { label: "还需要补充什么", hint: "缺失内容不由AI猜测", tone: "missing" },
+  "数据质量与局限": { label: "使用时要注意", hint: "设备数据需要结合现场观察", tone: "boundary" },
+  "检索来源": { label: "参考资料", hint: "本次匹配到的护理知识", tone: "source" },
+};
+
+function CareInlineText({ text }: { text: string }) {
+  return <>{text.split(/(\*\*[^*]+\*\*)/g).filter(Boolean).map((part, index) => part.startsWith("**") && part.endsWith("**") ? <strong key={index}>{part.slice(2, -2)}</strong> : <span key={index}>{part}</span>)}</>;
+}
+
+function CareAdviceView({ content, compact = false }: { content: string; compact?: boolean }) {
+  const sections: Array<{ title: string; lines: string[] }> = [];
+  content.split("\n").forEach((rawLine) => {
+    const line = rawLine.trim();
+    if (!line) return;
+    if (line.startsWith("### ")) sections.push({ title: line.slice(4).trim(), lines: [] });
+    else {
+      if (!sections.length) sections.push({ title: "护理建议", lines: [] });
+      sections[sections.length - 1].lines.push(line);
+    }
+  });
+  return <div className={`care-advice-view ${compact ? "compact" : ""}`}>
+    {!compact && <div className="care-reading-guide"><strong>护理员阅读顺序</strong><span>① 先看关注</span><i>→</i><span>② 按项执行</span><i>→</i><span>③ 记录或上报</span></div>}
+    {sections.map((section, sectionIndex) => {
+      const meta = careHeadingLabels[section.title] || { label: section.title, hint: "按页面信息逐项复核", tone: "default" };
+      const actionable = meta.tone === "action" || meta.tone === "focus";
+      return <section className={`care-advice-section care-tone-${meta.tone}`} key={`${section.title}-${sectionIndex}`}>
+        <header><span>{String(sectionIndex + 1).padStart(2, "0")}</span><div><h4>{meta.label}</h4><small>{meta.hint}</small></div></header>
+        <div className="care-advice-lines">{section.lines.map((line, lineIndex) => {
+          const bullet = line.startsWith("- ");
+          const cleanLine = bullet ? line.slice(2) : line;
+          return <div className={`care-advice-line ${bullet ? "bullet" : "paragraph"}`} key={`${lineIndex}-${line.slice(0, 18)}`}>
+            {bullet && <b className="care-line-marker">{actionable ? lineIndex + 1 : "•"}</b>}<p><CareInlineText text={cleanLine} /></p>
+          </div>;
+        })}</div>
+      </section>;
+    })}
+  </div>;
+}
+
 function buildResidentAiContext(person: string) {
   const device = devices.find((item) => item.person === person) ?? devices[0];
   const alerts = baselineAlerts.filter((item) => item.person === device.person);
@@ -592,7 +639,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                 <article className="panel ai-result ai-care-result">
                   <div className="panel-head"><div><span className="section-kicker">在线结果</span><h3>{aiMode === "quick_qa" ? "AI问答对话" : aiMode === "personal_report" ? "个人健康报告" : aiMode === "work_plan" ? "今日护理计划" : "机构健康报告"}</h3></div>{aiResult && aiMode !== "quick_qa" && <button className="report-export" onClick={exportAiReport}>{aiMode === "work_plan" ? "导出护理建议PDF" : "导出详细PDF"}</button>}</div>
                   {aiResult && aiMode !== "quick_qa" && <p className="pdf-export-hint">导出内容包含数据摘要、知识来源、护理边界和人工复核签字区；在打印窗口选择“另存为PDF”。</p>}
-                  {aiMode === "quick_qa" ? <div className="chat-dialog">{aiChatMessages.map((message, index) => <div className={`chat-message ${message.role}`} key={`${message.role}-${index}`}><span>{message.role === "assistant" ? "AI" : "护"}</span><p>{message.text}</p></div>)}{aiSubmitting && <div className="chat-typing"><i /><i /><i /><span>AI正在整理回答，已等待 {aiElapsed} 秒</span></div>}</div> : aiSubmitting ? <div className="ai-progress" role="status"><span className="ai-progress-orb">AI</span><strong>{aiElapsed < 8 ? "正在提取事实并匹配护理证据" : aiElapsed < 30 ? "正在分层生成专业护理结果" : "正在完成安全复核与格式整理"}</strong><p>已等待 {aiElapsed} 秒，数据与当前选择都会保留。</p><div><i style={{ width: `${Math.min(92, 12 + aiElapsed * 2)}%` }} /></div><small>事实 → 证据 → 风险 → 行动 → 安全复核</small></div> : aiResult ? <>{aiResultProvider && <div className={`ai-result-meta ${aiFallback ? "fallback" : "ready"}`}><Dot tone={aiFallback ? "amber" : "green"} /><span><strong>{aiFallback ? "已启用本地RAG兜底" : "专业分层结果已生成"}</strong><small>{aiFallback ? "当前结果可先用于人工复核，也可重新生成。" : `${aiResultProvider} · ${aiResponseMethod}`}</small></span></div>}<div className="ai-output">{aiResult}</div></> : <div className="ai-empty"><span>AI</span><strong>准备生成</strong><p>左侧已自动准备所需健康数据，点击生成即可，无需填写复杂参数。</p></div>}
+                  {aiMode === "quick_qa" ? <div className="chat-dialog">{aiChatMessages.map((message, index) => <div className={`chat-message ${message.role}`} key={`${message.role}-${index}`}><span>{message.role === "assistant" ? "AI" : "护"}</span>{message.role === "assistant" ? <CareAdviceView content={message.text} compact /> : <p>{message.text}</p>}</div>)}{aiSubmitting && <div className="chat-typing"><i /><i /><i /><span>AI正在整理回答，已等待 {aiElapsed} 秒</span></div>}</div> : aiSubmitting ? <div className="ai-progress" role="status"><span className="ai-progress-orb">AI</span><strong>{aiElapsed < 8 ? "正在提取事实并匹配护理证据" : aiElapsed < 30 ? "正在分层生成专业护理结果" : "正在完成安全复核与格式整理"}</strong><p>已等待 {aiElapsed} 秒，数据与当前选择都会保留。</p><div><i style={{ width: `${Math.min(92, 12 + aiElapsed * 2)}%` }} /></div><small>事实 → 证据 → 风险 → 行动 → 安全复核</small></div> : aiResult ? <>{aiResultProvider && <div className={`ai-result-meta ${aiFallback ? "fallback" : "ready"}`}><Dot tone={aiFallback ? "amber" : "green"} /><span><strong>{aiFallback ? "已启用本地RAG兜底" : "专业分层结果已生成"}</strong><small>{aiFallback ? "当前结果可先用于人工复核，也可重新生成。" : `${aiResultProvider} · ${aiResponseMethod}`}</small></span></div>}<CareAdviceView content={aiResult} /></> : <div className="ai-empty"><span>AI</span><strong>准备生成</strong><p>左侧已自动准备所需健康数据，点击生成即可，无需填写复杂参数。</p></div>}
                   {aiMode !== "quick_qa" && aiSources.length > 0 && <div className="ai-source-list"><strong>本次检索来源</strong>{aiSources.map((source) => <div key={`${source.ref}-${source.source}-${source.locator}`}><b>[{source.ref}]</b><span>{source.source}<small>{source.locator} · {source.title}</small></span></div>)}</div>}
                   <div className="ai-boundary"><strong>护理使用边界</strong><p>AI用于信息整理、报告解读和工作计划辅助，不提供疾病诊断、用药调整或紧急处置替代。</p></div>
                 </article>

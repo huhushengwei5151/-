@@ -89,6 +89,10 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /待人工补充/);
   assert.match(dashboard, /individualAiContext/);
   assert.match(dashboard, /个体与机构背景差异/);
+  assert.match(dashboard, /护理员阅读顺序/);
+  assert.match(dashboard, /CareAdviceView/);
+  assert.match(aiApi, /caregiverLanguageRules/);
+  assert.match(aiApi, /现在做什么/);
   assert.match(aiApi, /固定分层工作流/);
   assert.match(aiApi, /第1层事实提取/);
   assert.match(aiApi, /第5层安全质控/);
