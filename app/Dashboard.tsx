@@ -8,10 +8,11 @@ type SavedResident = { resident_id: string; display_name: string; room_name: str
 type SavedDevice = { device_id: string; device_name: string; product_key: string; person_id: string | null; room_name: string | null; status: number; last_seen_at: number | null };
 type IntegrationStatus = { configured: boolean; accepted: number; failed: number; httpsPort: number };
 type AiMode = "quick_qa" | "personal_report" | "work_plan" | "institution_report";
+type AiQaScope = "all" | "person";
 type ChatMessage = { role: "assistant" | "user"; text: string };
 
 const aiModes: Array<{ key: AiMode; title: string; subtitle: string; badge: string }> = [
-  { key: "quick_qa", title: "全体长者护理问答", subtitle: "面向机构全部长者统一提问", badge: "全院问答" },
+  { key: "quick_qa", title: "AI护理问答", subtitle: "可询问全体长者或单个长者", badge: "问答范围可选" },
   { key: "personal_report", title: "个人健康报告", subtitle: "在线解读一位长者并导出PDF", badge: "已有功能优化" },
   { key: "work_plan", title: "今日护理计划", subtitle: "按风险生成当班工作优先级", badge: "赛题2新功能" },
   { key: "institution_report", title: "机构健康报告", subtitle: "汇总群体趋势并导出PDF", badge: "赛题2新功能" },
@@ -156,6 +157,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [aiResult, setAiResult] = useState("");
   const [aiTask, setAiTask] = useState("personal_report");
   const [aiMode, setAiMode] = useState<AiMode>("personal_report");
+  const [aiQaScope, setAiQaScope] = useState<AiQaScope>("all");
   const [institutionPeriod, setInstitutionPeriod] = useState<"week" | "month">("week");
   const [aiQuestion, setAiQuestion] = useState("请说明全院哪些长者需要优先关注，并给出本班次的护理资源安排。");
   const [aiCareNotes, setAiCareNotes] = useState("");
@@ -317,7 +319,16 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   function selectAiMode(mode: AiMode, person = aiResident) {
     setAiMode(mode); setAiTask(mode); setAiResult(""); setAiSources([]); setAiFallback(false); setAiResultProvider(""); setAiLastElapsedMs(null);
     if (mode === "personal_report") setAiContext(buildResidentAiContext(person));
+    else if (mode === "quick_qa") setAiContext(aiQaScope === "all" ? buildInstitutionAiContext() : buildResidentAiContext(person));
     else setAiContext(buildInstitutionAiContext());
+  }
+
+  function selectQaScope(scope: AiQaScope) {
+    setAiQaScope(scope);
+    setAiContext(scope === "all" ? buildInstitutionAiContext() : buildResidentAiContext(aiResident));
+    setAiQuestion(scope === "all" ? "请说明全院哪些长者需要优先关注，并给出本班次的护理资源安排。" : "请解释这位长者当前最需要关注的健康信息，并给出本班次复核步骤。");
+    setAiChatMessages([{ role: "assistant", text: scope === "all" ? "您好，我已载入机构全体长者的健康数据。可以询问重点对象、夜间风险、护理任务或资源安排。" : `您好，我已切换到${aiResident}。可以询问该长者的健康数据、护理动作和上报条件。` }]);
+    setAiCareNotes(""); setAiResult(""); setAiSources([]); setAiFallback(false); setAiResultProvider(""); setAiLastElapsedMs(null);
   }
 
   function openAi(task: string, person?: string, extra?: string) {
@@ -326,6 +337,10 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     if (selected !== aiResident) setAiCareNotes("");
     const mode: AiMode = task === "daily_report" || task === "work_plan" ? "work_plan" : task === "weekly_report" || task === "institution_report" ? "institution_report" : task === "risk_summary" || task === "quick_qa" ? "quick_qa" : "personal_report";
     setAiMode(mode); setAiTask(mode);
+    if (mode === "quick_qa") {
+      setAiQaScope(extra ? "person" : "all");
+      setAiChatMessages([{ role: "assistant", text: extra ? `您好，我已载入${selected}及当前点选事件。可以询问事实依据、护理动作和上报条件。` : "您好，我已载入机构全体长者的健康数据。可以询问重点对象、夜间风险、护理任务或资源安排。" }]);
+    }
     setAiContext(mode === "personal_report" ? (extra || buildResidentAiContext(selected)) : mode === "quick_qa" && extra ? `${buildInstitutionAiContext()}\n【当前点选事件】${extra}` : (extra || buildInstitutionAiContext()));
     if (mode === "quick_qa" && extra) setAiQuestion("请复核当前健康事件，说明事实依据、本班次护理动作和升级条件。");
     setAiResult("");
@@ -636,10 +651,10 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
               <div className="ai-method-strip" aria-label="AI专业回复流程"><strong>专业回复流程</strong><span>1 事实提取</span><i>→</i><span>2 证据匹配</span><i>→</i><span>3 风险分层</span><i>→</i><span>4 护理行动</span><i>→</i><span>5 安全复核</span><small>仅展示最终结论，不展示内部分析过程</small></div>
               <div className="ai-workspace">
                 <form className="panel ai-task-panel" onSubmit={submitAi}>
-                  <input type="hidden" name="task" value={aiTask} /><input type="hidden" name="residentId" value={aiMode === "personal_report" ? aiResident : "机构全体长者"} /><input type="hidden" name="context" value={aiMode === "quick_qa" ? `${aiContext}\n护理员问题：${aiQuestion}` : aiMode === "personal_report" ? individualAiContext : aiMode === "institution_report" ? `${aiContext}\n报告维度：${institutionPeriod === "week" ? "周报" : "月报"}。${institutionPeriod === "month" ? "当前真实数据仅覆盖7天，必须明确标注数据周期不足，不得外推整月结论。" : "按当前完整7天数据生成本周报告。"}` : aiContext} />
+                  <input type="hidden" name="task" value={aiTask} /><input type="hidden" name="residentId" value={aiMode === "personal_report" || (aiMode === "quick_qa" && aiQaScope === "person") ? aiResident : "机构全体长者"} /><input type="hidden" name="context" value={aiMode === "quick_qa" ? `${aiQaScope === "person" ? individualAiContext : aiContext}\n护理员问题：${aiQuestion}` : aiMode === "personal_report" ? individualAiContext : aiMode === "institution_report" ? `${aiContext}\n报告维度：${institutionPeriod === "week" ? "周报" : "月报"}。${institutionPeriod === "month" ? "当前真实数据仅覆盖7天，必须明确标注数据周期不足，不得外推整月结论。" : "按当前完整7天数据生成本周报告。"}` : aiContext} />
                   <div className="panel-head"><div><span className="section-kicker">当前任务</span><h3>{aiModes.find((item) => item.key === aiMode)?.title}</h3></div><div className="model-stack"><span className="model-chip">{aiProvider} · {aiModel}</span><small>{aiResponseMethod}</small></div></div>
                   {aiMode === "personal_report" && <><label className="care-field"><span>选择长者</span><select value={aiResident} onChange={(event) => { setAiResident(event.target.value); setAiContext(buildResidentAiContext(event.target.value)); setAiCareNotes(""); setAiResult(""); }}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label><label className="care-field personalized-notes"><span>补充个体护理资料（可选）</span><textarea rows={3} value={aiCareNotes} onChange={(event) => { setAiCareNotes(event.target.value); setAiResult(""); }} placeholder="可填写：护理等级、行动能力、认知沟通、饮食排泄、既往跌倒、护理禁忌等已确认信息" /><small>仅填写已确认事实；未填写的信息，AI会标记为“待人工补充”，不会自行猜测。</small></label></>}
-                  {aiMode === "quick_qa" && <><div className="institution-input qa-scope"><strong>当前问答范围：机构全体长者</strong><div className="institution-stats"><span><b>10</b>位长者</span><span><b>{datasetTotals.rows.toLocaleString()}</b>条记录</span><span><b>7</b>天数据</span><span><b>{datasetTotals.businessEvents}</b>条事件</span></div><p>回答会列出涉及的长者、数据依据、当班动作和护理资源安排；无需先选择个人。</p></div><label className="care-field"><span>输入护理问题</span><textarea name="question" rows={5} required value={aiQuestion} onChange={(event) => setAiQuestion(event.target.value)} placeholder="例如：全院哪些长者需要优先关注，护理资源怎么安排？" /></label><div className="question-chips"><button type="button" onClick={() => setAiQuestion("全院哪些长者需要优先关注，本班次先做什么？")}>重点对象</button><button type="button" onClick={() => setAiQuestion("全院夜间睡眠、体动和离床风险如何安排复核？")}>夜间风险</button><button type="button" onClick={() => setAiQuestion("请根据当前事件给出护理资源分配和交班建议。")}>资源安排</button></div></>}
+                  {aiMode === "quick_qa" && <><div className="qa-scope-switch" role="group" aria-label="选择AI护理问答范围"><span>问答范围</span><button type="button" className={aiQaScope === "all" ? "active" : ""} onClick={() => selectQaScope("all")}><b>全</b><strong>机构全体长者</strong><small>比较全部档案，回答重点对象与资源安排</small></button><button type="button" className={aiQaScope === "person" ? "active" : ""} onClick={() => selectQaScope("person")}><b>人</b><strong>单个长者</strong><small>围绕一位长者生成针对性护理建议</small></button></div>{aiQaScope === "all" ? <div className="institution-input qa-scope"><strong>已选择：机构全体长者问答</strong><div className="institution-stats"><span><b>10</b>位长者</span><span><b>{datasetTotals.rows.toLocaleString()}</b>条记录</span><span><b>7</b>天数据</span><span><b>{datasetTotals.businessEvents}</b>条事件</span></div><p>AI会横向比较全部长者，明确涉及谁、为什么优先、现在做什么以及护理资源怎么安排。</p></div> : <div className="qa-person-fields"><label className="care-field"><span>选择长者</span><select value={aiResident} onChange={(event) => { setAiResident(event.target.value); setAiContext(buildResidentAiContext(event.target.value)); setAiCareNotes(""); setAiResult(""); setAiChatMessages([{ role: "assistant", text: `您好，我已切换到${event.target.value}。可以直接询问该长者的健康信息和护理动作。` }]); }}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label><label className="care-field personalized-notes"><span>补充个体护理资料（可选）</span><textarea rows={3} value={aiCareNotes} onChange={(event) => { setAiCareNotes(event.target.value); setAiResult(""); }} placeholder="护理等级、行动能力、认知沟通、既往跌倒、护理禁忌等已确认信息" /></label></div>}<label className="care-field"><span>{aiQaScope === "all" ? "向全体长者数据提问" : `询问${aiResident}`}</span><textarea name="question" rows={5} required value={aiQuestion} onChange={(event) => setAiQuestion(event.target.value)} placeholder={aiQaScope === "all" ? "例如：全院哪些长者需要优先关注，护理资源怎么安排？" : "例如：这位长者本班次最需要复核什么？"} /></label><div className="question-chips">{aiQaScope === "all" ? <><button type="button" onClick={() => setAiQuestion("全院哪些长者需要优先关注，本班次先做什么？")}>重点对象</button><button type="button" onClick={() => setAiQuestion("全院夜间睡眠、体动和离床风险如何安排复核？")}>夜间风险</button><button type="button" onClick={() => setAiQuestion("请根据当前事件给出护理资源分配和交班建议。")}>资源安排</button></> : <><button type="button" onClick={() => setAiQuestion("这位长者本班次最需要复核什么？")}>本班次关注</button><button type="button" onClick={() => setAiQuestion("如何理解这位长者最近的睡眠、体动和离床数据？")}>个人夜间数据</button><button type="button" onClick={() => setAiQuestion("针对这位长者，什么情况需要立即上报？")}>上报条件</button></>}</div></>}
                   {aiMode === "personal_report" && <div className="report-preview"><span className="report-person">{aiResident.slice(-2)}</span><div><strong>{aiResident} · {devices.find((item) => item.person === aiResident)?.room}</strong><p>将该对象的当前记录、机构背景差异、夜间数据、事件与数据质量分开分析。</p></div><ul><li>最近心率 {devices.find((item) => item.person === aiResident)?.heart} 次/分</li><li>最近呼吸 {devices.find((item) => item.person === aiResident)?.breath} 次/分</li><li>完整率 {devices.find((item) => item.person === aiResident)?.quality}%</li></ul><p className="personalization-note">建议将逐条关联该长者的数据依据；护理资料缺失项会明确列为待人工补充。</p></div>}
                   {aiMode === "work_plan" && <div className="work-plan-input"><strong>今日工作依据</strong>{baselineAlerts.map((alert) => <div key={alert.id}><span className={`severity severity-${alert.level}`}>{alert.level}</span><span><b>{alert.person}</b><small>{alert.title} · {alert.detail}</small></span></div>)}<p>AI将按高、中、常规优先级生成对象、原因、动作、完成标准和交班事项。</p></div>}
                   {aiMode === "institution_report" && <div className="institution-input"><strong>选择报告周期</strong><div className="period-switch" role="group" aria-label="机构健康报告周期"><button type="button" className={institutionPeriod === "week" ? "active" : ""} onClick={() => { setInstitutionPeriod("week"); setAiResult(""); }}>本周报告</button><button type="button" className={institutionPeriod === "month" ? "active" : ""} onClick={() => { setInstitutionPeriod("month"); setAiResult(""); }}>本月报告</button></div><div className="institution-stats"><span><b>10</b>位长者</span><span><b>{datasetTotals.rows.toLocaleString()}</b>条记录</span><span><b>7</b>天真实数据</span><span><b>{datasetTotals.businessEvents}</b>条事件</span></div><p>{institutionPeriod === "month" ? "当前数据仅覆盖7天；月报会明确标注覆盖不足，不会把7天数据外推成整月结论。" : "报告优先展示重点对象、护理资源建议和当班执行清单；质量与局限仅保留必要说明。"}</p></div>}

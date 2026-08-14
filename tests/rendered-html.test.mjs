@@ -107,7 +107,8 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiEvaluation, /睡眠与夜间体动/);
   assert.match(aiEvaluation, /能力评估/);
   assert.match(dashboard, /赛题2 · 四项AI能力/);
-  assert.match(dashboard, /全体长者护理问答/);
+  assert.match(dashboard, /机构全体长者/);
+  assert.match(dashboard, /单个长者/);
   assert.match(dashboard, /问答成功率/);
   assert.match(dashboard, /护理资源建议与执行安排/);
   assert.match(dashboard, /测试环境 · 已内置服务端模型凭证/);
@@ -140,7 +141,7 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /AI生成今日护理计划/);
   assert.match(dashboard, /AI解读7天数据/);
   assert.match(dashboard, /AI复核此事件/);
-  assert.match(dashboard, /全体长者护理问答/);
+  assert.match(dashboard, /AI护理问答/);
   assert.match(dashboard, /个人健康报告/);
   assert.match(dashboard, /今日护理计划/);
   assert.match(dashboard, /机构健康报告/);
