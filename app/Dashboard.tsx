@@ -11,6 +11,7 @@ import {
   type DatasetTotals,
   type Device,
 } from "./baseline";
+import healthBaseline from "./health-baseline.generated.json";
 
 type View = "overview" | "insights" | "devices" | "onboarding" | "alerts" | "ai" | "ingest" | "adapters" | "control" | "replay";
 type SavedResident = { resident_id: string; display_name: string; room_name: string; bed_name: string; care_level: string };
@@ -19,6 +20,13 @@ type IntegrationStatus = { configured: boolean; accepted: number; failed: number
 type AiMode = "quick_qa" | "personal_report" | "work_plan" | "institution_report";
 type AiQaScope = "all" | "person";
 type ChatMessage = { role: "assistant" | "user"; text: string };
+type HistoricalProfile = (typeof healthBaseline.devices)[keyof typeof healthBaseline.devices];
+
+function historicalProfileFor(device: Device) {
+  const suffix = device.id.slice(-3);
+  const key = Object.keys(healthBaseline.devices).find((item) => item.endsWith(suffix)) as keyof typeof healthBaseline.devices | undefined;
+  return key ? healthBaseline.devices[key] as HistoricalProfile : null;
+}
 
 const aiModes: Array<{ key: AiMode; title: string; subtitle: string; badge: string }> = [
   { key: "quick_qa", title: "AI护理问答", subtitle: "可询问全体长者或单个长者", badge: "问答范围可选" },
@@ -122,6 +130,7 @@ function composeResidentAiContext(person: string, devices: Device[], baselineAle
   const device = devices.find((item) => item.person === person) ?? devices[0];
   if (!device) return "当前尚无已绑定长者数据，请先完成长者建档和设备绑定。";
   const alerts = baselineAlerts.filter((item) => item.person === device.person);
+  const profile = historicalProfileFor(device);
   const institutionHeart = dailyBaseline.reduce((sum, item) => sum + item.heartAvg, 0) / dailyBaseline.length;
   const institutionBreath = dailyBaseline.reduce((sum, item) => sum + item.breathAvg, 0) / dailyBaseline.length;
   const heartDifference = Number((device.heart - institutionHeart).toFixed(1));
@@ -132,6 +141,8 @@ function composeResidentAiContext(person: string, devices: Device[], baselineAle
     `【个体与机构背景差异】当前心率较机构7日均值${heartDifference >= 0 ? "高" : "低"} ${Math.abs(heartDifference)} 次/分；当前呼吸较机构7日均值${breathDifference >= 0 ? "高" : "低"} ${Math.abs(breathDifference)} 次/分。该差异仅用于定位个体数据特征，不是医学阈值、异常结论或个人基线。`,
     `【该对象夜间数据】08-01晚至08-02早：${device.sleepStart} 入睡，${device.sleepEnd} 起床，窗口跨度 ${Math.floor(device.sleepMinutes / 60)} 小时 ${device.sleepMinutes % 60} 分钟；窗口跨度不等同于有效睡眠时长，需结合该对象的体动和离床事件复核。`,
     `【该对象数据可用性】7天记录 ${device.records.toLocaleString()} 条；分钟记录完整率 ${device.quality}%。完整率只反映数据可用性，缺失可能来自断网、遮挡、安装位置或补传，不能直接解释为健康异常。`,
+    profile ? `【该对象完整历史画像】7日心率均值 ${profile.vital.heart.avg} 次/分、范围 ${profile.vital.heart.min}–${profile.vital.heart.max}；呼吸均值 ${profile.vital.breath.avg} 次/分、范围 ${profile.vital.breath.min}–${profile.vital.breath.max}；血压均值 ${profile.bloodPressure.sbpAvg}/${profile.bloodPressure.dbpAvg} mmHg（${profile.bloodPressure.count.toLocaleString()}条）；体动 ${profile.movement.count.toLocaleString()} 条；在离床 ${profile.bed.count.toLocaleString()} 条；睡眠分段 ${profile.sleep.segments} 条。` : "【该对象完整历史画像】新增对象暂无7日历史基线，请以实时记录和人工资料为准。",
+    profile ? `【该对象个体阈值与历史事件】设备配置阈值：${Object.entries(profile.thresholds).map(([name, value]) => `${name}${value}`).join("、") || "未配置"}；历史事件：${Object.entries(profile.events).map(([name, count]) => `${name}${count}次`).join("、") || "未记录"}。阈值来自原系统配置，只用于复核触发逻辑，不能代替医疗判断。` : "",
     `【该对象已识别事件】${alerts.length ? alerts.map((item) => `${item.level}风险｜${item.title}｜${item.detail}｜${item.time}`).join("；") : "当前基线周期未检出规则事件；这不等于没有其他健康或护理问题"}`,
     `【机构背景参照】7日平均心率 ${institutionHeart.toFixed(1)} 次/分；平均呼吸 ${institutionBreath.toFixed(1)} 次/分。机构均值不能代替该对象的个人基线。`,
     `数据周期：2026-07-26至2026-08-02；08-02仅统计至18:07。请区分真实健康异常、数据质量问题和部分日统计。`,
@@ -146,6 +157,7 @@ function composeInstitutionAiContext(devices: Device[], baselineAlerts: Baseline
     `数据总量：${datasetTotals.rows.toLocaleString()}条；生命体征${datasetTotals.vitalRecords.toLocaleString()}、血压${datasetTotals.bloodPressureRecords.toLocaleString()}、在离床${datasetTotals.bedStateRecords.toLocaleString()}、体动${datasetTotals.movementRecords.toLocaleString()}、睡眠分段${datasetTotals.sleepSegments.toLocaleString()}、业务事件${datasetTotals.businessEvents}条。`,
     `重点事件：${baselineAlerts.map((item) => `${item.person}｜${item.title}｜${item.detail}`).join("；")}`,
     `每日概览：${dailyBaseline.map((item) => `${item.date} 心率${item.heartAvg}/呼吸${item.breathAvg}/在床率${item.inBedRatio}%/事件${item.events}`).join("；")}`,
+    `逐人画像已覆盖：${devices.map((device) => { const profile = historicalProfileFor(device); return profile ? `${device.person} 心率均值${profile.vital.heart.avg}、呼吸均值${profile.vital.breath.avg}、血压${profile.bloodPressure.sbpAvg}/${profile.bloodPressure.dbpAvg}、历史事件${Object.values(profile.events).reduce((sum, count) => sum + count, 0)}次` : `${device.person}暂无历史画像`; }).join("；")}`,
     `数据质量：设备完整率46%–99%，存在重复时间戳与超过5分钟间隔；08-02仅统计至18:07。`,
     `输出要求：面向院长与护理主管，重点给出护理资源配置、班次任务分配、跨岗位协作和下周调整重点；不得虚构护理员人数、排班数量或机构制度；正文不设置数据质量、报告局限栏目，不得诊断或调整用药。`,
   ].join("\n");
@@ -155,6 +167,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const activeNav = portal === "care" ? primaryNav : supportNav;
   const [view, setView] = useState<View>(portal === "care" ? "overview" : "ingest");
   const [query, setQuery] = useState("");
+  const [profilePerson, setProfilePerson] = useState(baselineDevices[0].person);
   const [acknowledged, setAcknowledged] = useState<number[]>([]);
   const [devices, setDevices] = useState<Device[]>(baselineDevices);
   const [baselineAlerts, setBaselineAlerts] = useState<BaselineAlert[]>(baselineAlertsSeed);
@@ -470,6 +483,8 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     if (!term) return devices;
     return devices.filter((device) => `${device.id}${device.person}${device.room}`.toLowerCase().includes(term));
   }, [query, devices]);
+  const profileDevice = devices.find((item) => item.person === profilePerson) ?? devices[0];
+  const selectedHistoricalProfile = profileDevice ? historicalProfileFor(profileDevice) : null;
 
   const openAlerts = baselineAlerts.filter((item) => !acknowledged.includes(item.id));
   const individualAiContext = `${aiContext}\n【护理员人工补充的个体资料】${aiCareNotes.trim() || "本次未补充；模型必须保持未知，不得推测病史、用药、行动能力、认知沟通、饮食排泄、既往跌倒或护理禁忌。"}`;
@@ -614,6 +629,14 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                 <div className="intro-actions"><span className="source-badge">来源：脱敏 SQL · 7天</span><button className="secondary-action compact-action" onClick={() => openAi("weekly_report", undefined, buildInstitutionAiContext())}>AI解读7天数据</button></div>
               </div>
               <div className="data-scope-note"><strong>当前主体范围为10人</strong><span>更丰富的信息来自34万余条时间序列；后续人员建档、设备绑定与真实推送会动态扩展，不用虚构更多样本。</span></div>
+              <div className="full-data-strip" aria-label="完整脱敏数据覆盖范围">
+                <div><span>生命体征</span><strong>{healthBaseline.tableRows.breathe_heartbeat_static.toLocaleString()}</strong><small>心率与呼吸分钟序列</small></div>
+                <div><span>血压</span><strong>{healthBaseline.tableRows.device_blood_pressure_record.toLocaleString()}</strong><small>收缩压与舒张压</small></div>
+                <div><span>在离床</span><strong>{healthBaseline.tableRows.in_off_bed_record.toLocaleString()}</strong><small>床位状态时间序列</small></div>
+                <div><span>体动</span><strong>{healthBaseline.tableRows.device_body_move_record.toLocaleString()}</strong><small>活动量与体动编码</small></div>
+                <div><span>睡眠</span><strong>{healthBaseline.tableRows.sleep_record.toLocaleString()}</strong><small>{healthBaseline.tableRows.sleep_wake}条睡醒事件</small></div>
+                <div><span>体征事件</span><strong>{(healthBaseline.tableRows.breathe_event_record + healthBaseline.tableRows.heartbeat_event_record).toLocaleString()}</strong><small>逐设备异常事件记录</small></div>
+              </div>
               <div className="insight-kpis">
                 <InsightKpi label="数据库总记录" value={datasetTotals.rows.toLocaleString()} note={`${datasetTotals.populatedTables} / ${datasetTotals.schemaTables} 张表有数据`} />
                 <InsightKpi label="心率 / 呼吸" value={datasetTotals.vitalRecords.toLocaleString()} note="10台设备连续采样" />
@@ -658,6 +681,18 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
           {view === "devices" && (
             <section className="panel page-panel">
               <div className="page-intro"><div><span className="section-kicker">一人一档</span><h2>长者健康档案</h2><p>按长者查看床位、最近体征、活动状态、记录连续性及重点关注事项。</p></div><input className="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索长者、房间或床位" aria-label="搜索长者健康档案" /></div>
+              {profileDevice && selectedHistoricalProfile && <article className="resident-health-profile">
+                <header><div><span className="person-avatar">{profileDevice.person.slice(-2)}</span><span><strong>{profileDevice.person} · {profileDevice.room}</strong><small>脱敏SQL完整画像 · {selectedHistoricalProfile.firstRecord.slice(5, 16)} 至 {selectedHistoricalProfile.lastRecord.slice(5, 16)}</small></span></div><label><span>查看长者</span><select value={profileDevice.person} onChange={(event) => setProfilePerson(event.target.value)}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label></header>
+                <div className="profile-metric-grid">
+                  <div><span>7日心率</span><strong>{selectedHistoricalProfile.vital.heart.avg}<small>次/分</small></strong><p>范围 {selectedHistoricalProfile.vital.heart.min}–{selectedHistoricalProfile.vital.heart.max} · {selectedHistoricalProfile.vital.heart.count.toLocaleString()}条</p></div>
+                  <div><span>7日呼吸</span><strong>{selectedHistoricalProfile.vital.breath.avg}<small>次/分</small></strong><p>范围 {selectedHistoricalProfile.vital.breath.min}–{selectedHistoricalProfile.vital.breath.max}</p></div>
+                  <div><span>平均血压</span><strong>{selectedHistoricalProfile.bloodPressure.sbpAvg}/{selectedHistoricalProfile.bloodPressure.dbpAvg}<small>mmHg</small></strong><p>{selectedHistoricalProfile.bloodPressure.count.toLocaleString()}条记录</p></div>
+                  <div><span>体动记录</span><strong>{selectedHistoricalProfile.movement.count.toLocaleString()}<small>条</small></strong><p>活动量均值 {selectedHistoricalProfile.movement.activityAvg.toLocaleString()}</p></div>
+                  <div><span>在离床记录</span><strong>{selectedHistoricalProfile.bed.count.toLocaleString()}<small>条</small></strong><p>{Object.entries(selectedHistoricalProfile.bed.states).map(([code, count]) => `状态${code} ${count.toLocaleString()}`).join(" · ")}</p></div>
+                  <div><span>睡眠数据</span><strong>{selectedHistoricalProfile.sleep.segments}<small>段</small></strong><p>{Object.entries(selectedHistoricalProfile.sleep.wakeEvents).map(([name, count]) => `${name} ${count}次`).join(" · ")}</p></div>
+                </div>
+                <footer><div><span>设备个体阈值</span>{Object.entries(selectedHistoricalProfile.thresholds).map(([name, value]) => <b key={name}>{name} {value}</b>)}</div><div><span>历史体征事件</span>{Object.entries(selectedHistoricalProfile.events).length ? Object.entries(selectedHistoricalProfile.events).map(([name, count]) => <b className="event-chip" key={name}>{name} {count}次</b>) : <b>基线周期未记录</b>}</div><button className="resident-ai-link" onClick={() => openAi("personal_report", profileDevice.person)}>AI生成个体护理报告</button></footer>
+              </article>}
               <div className="device-table" role="table" aria-label="长者健康档案列表">
                 <div className="table-row table-head" role="row"><span>长者</span><span>房间床位</span><span>最近生命体征</span><span>活动状态</span><span>记录完整率</span><span>最后记录</span><span>AI报告</span></div>
                 {filteredDevices.map((device) => (

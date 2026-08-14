@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 test("contains the complete care platform product shell", async () => {
-  const [page, engineeringPage, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, integrationApi, aiApi, aiValidationApi, aiEvaluation, adapters, commands, runtime, tcpGateway, kafkaGateway, ragCode, ragJson, baseline] = await Promise.all([
+  const [page, engineeringPage, dashboard, layout, packageJson, residentsApi, devicesApi, telemetryV1, integrationApi, aiApi, aiValidationApi, aiEvaluation, adapters, commands, runtime, tcpGateway, kafkaGateway, ragCode, ragJson, baseline, healthBaselineJson] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/engineering/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/Dashboard.tsx", import.meta.url), "utf8"),
@@ -24,6 +24,7 @@ test("contains the complete care platform product shell", async () => {
     readFile(new URL("../lib/rag.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/rag-knowledge.json", import.meta.url), "utf8"),
     readFile(new URL("../app/baseline.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/health-baseline.generated.json", import.meta.url), "utf8"),
   ]);
   const styles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.match(page, /<Dashboard\s*\/>/);
@@ -118,6 +119,13 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /HttpOnly; Secure; SameSite=Strict/);
   assert.match(aiApi, /signSiteSession/);
   assert.match(baseline, /sleepMinutes/);
+  const healthBaseline = JSON.parse(healthBaselineJson);
+  assert.equal(Object.keys(healthBaseline.devices).length, 10);
+  assert.equal(healthBaseline.tableRows.breathe_heartbeat_static, 68302);
+  assert.equal(healthBaseline.tableRows.device_blood_pressure_record, 110297);
+  assert.equal(healthBaseline.tableRows.in_off_bed_record, 74781);
+  assert.match(dashboard, /脱敏SQL完整画像/);
+  assert.match(dashboard, /设备个体阈值/);
   assert.match(ragCode, /knowledgeStats/);
   const knowledge = JSON.parse(ragJson);
   assert.ok(knowledge.length >= 300);

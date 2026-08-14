@@ -1,0 +1,694 @@
+{
+  "source": "data_sanitized.sql",
+  "range": [
+    "2026-07-26 18:07",
+    "2026-08-02 18:10"
+  ],
+  "tableRows": {
+    "alarm_config_threshold": 40,
+    "breathe_event_record": 22,
+    "breathe_heartbeat_static": 68302,
+    "device_blood_pressure_record": 110297,
+    "device_body_move_record": 31485,
+    "heartbeat_event_record": 3,
+    "in_off_bed_record": 74781,
+    "sleep_record": 1098,
+    "sleep_wake": 133
+  },
+  "devices": {
+    "CAA241100587": {
+      "vital": {
+        "heart": {
+          "count": 7542,
+          "avg": 66.7,
+          "min": 50.0,
+          "max": 91.0
+        },
+        "breath": {
+          "count": 7542,
+          "avg": 14.8,
+          "min": 2.0,
+          "max": 26.0
+        }
+      },
+      "bloodPressure": {
+        "count": 9108,
+        "sbpAvg": 110.7,
+        "dbpAvg": 62.3,
+        "sbpRange": [
+          105.0,
+          118.0
+        ],
+        "dbpRange": [
+          60.0,
+          65.0
+        ]
+      },
+      "movement": {
+        "count": 431,
+        "activityAvg": 1213.5,
+        "activityMax": 16296.0,
+        "codes": {
+          "1": 288,
+          "0": 143
+        }
+      },
+      "bed": {
+        "count": 7777,
+        "states": {
+          "0": 5120,
+          "1": 2657
+        }
+      },
+      "sleep": {
+        "segments": 84,
+        "types": {
+          "1": 74,
+          "2": 10
+        },
+        "wakeEvents": {
+          "up": 7,
+          "sleep": 6
+        }
+      },
+      "events": {
+        "呼吸过缓": 3
+      },
+      "thresholds": {
+        "呼吸过速": 20.0,
+        "呼吸过缓": 12.0,
+        "心动过速": 95.0,
+        "心动过缓": 50.0
+      },
+      "firstRecord": "2026-07-26 18:07:23",
+      "lastRecord": "2026-08-02 18:07:00"
+    },
+    "CAA241100690": {
+      "vital": {
+        "heart": {
+          "count": 5577,
+          "avg": 60.6,
+          "min": 43.0,
+          "max": 94.0
+        },
+        "breath": {
+          "count": 5577,
+          "avg": 18.5,
+          "min": 5.0,
+          "max": 26.0
+        }
+      },
+      "bloodPressure": {
+        "count": 9790,
+        "sbpAvg": 132.0,
+        "dbpAvg": 83.0,
+        "sbpRange": [
+          130.0,
+          136.0
+        ],
+        "dbpRange": [
+          82.0,
+          85.0
+        ]
+      },
+      "movement": {
+        "count": 3110,
+        "activityAvg": 30508.5,
+        "activityMax": 172582.0,
+        "codes": {
+          "1": 2809,
+          "0": 301
+        }
+      },
+      "bed": {
+        "count": 7388,
+        "states": {
+          "0": 3230,
+          "1": 4158
+        }
+      },
+      "sleep": {
+        "segments": 100,
+        "types": {
+          "1": 92,
+          "2": 8
+        },
+        "wakeEvents": {
+          "up": 7,
+          "sleep": 7
+        }
+      },
+      "events": {
+        "呼吸过缓": 2,
+        "心动过缓": 1
+      },
+      "thresholds": {
+        "呼吸过速": 25.0,
+        "呼吸过缓": 13.0,
+        "心动过速": 82.0,
+        "心动过缓": 45.0
+      },
+      "firstRecord": "2026-07-26 18:08:25",
+      "lastRecord": "2026-08-02 18:06:04"
+    },
+    "CAA241100708": {
+      "vital": {
+        "heart": {
+          "count": 7125,
+          "avg": 62.9,
+          "min": 45.0,
+          "max": 94.0
+        },
+        "breath": {
+          "count": 7125,
+          "avg": 16.4,
+          "min": 3.0,
+          "max": 26.0
+        }
+      },
+      "bloodPressure": {
+        "count": 11796,
+        "sbpAvg": 110.2,
+        "dbpAvg": 62.0,
+        "sbpRange": [
+          105.0,
+          118.0
+        ],
+        "dbpRange": [
+          60.0,
+          65.0
+        ]
+      },
+      "movement": {
+        "count": 3736,
+        "activityAvg": 6802.5,
+        "activityMax": 98856.0,
+        "codes": {
+          "1": 3103,
+          "0": 633
+        }
+      },
+      "bed": {
+        "count": 7783,
+        "states": {
+          "0": 3012,
+          "1": 4771
+        }
+      },
+      "sleep": {
+        "segments": 98,
+        "types": {
+          "1": 80,
+          "2": 18
+        },
+        "wakeEvents": {
+          "up": 7,
+          "sleep": 7
+        }
+      },
+      "events": {
+        "呼吸过缓": 2
+      },
+      "thresholds": {
+        "呼吸过速": 21.0,
+        "呼吸过缓": 12.0,
+        "心动过速": 86.0,
+        "心动过缓": 52.0
+      },
+      "firstRecord": "2026-07-26 18:07:47",
+      "lastRecord": "2026-08-02 18:07:00"
+    },
+    "CAA241100716": {
+      "vital": {
+        "heart": {
+          "count": 7086,
+          "avg": 62.4,
+          "min": 46.0,
+          "max": 91.0
+        },
+        "breath": {
+          "count": 7086,
+          "avg": 15.5,
+          "min": 7.0,
+          "max": 26.0
+        }
+      },
+      "bloodPressure": {
+        "count": 9695,
+        "sbpAvg": 132.8,
+        "dbpAvg": 83.4,
+        "sbpRange": [
+          130.0,
+          136.0
+        ],
+        "dbpRange": [
+          82.0,
+          85.0
+        ]
+      },
+      "movement": {
+        "count": 1218,
+        "activityAvg": 1161.7,
+        "activityMax": 14229.0,
+        "codes": {
+          "1": 875,
+          "0": 343
+        }
+      },
+      "bed": {
+        "count": 7916,
+        "states": {
+          "0": 4740,
+          "1": 3176
+        }
+      },
+      "sleep": {
+        "segments": 124,
+        "types": {
+          "1": 100,
+          "2": 24
+        },
+        "wakeEvents": {
+          "up": 7,
+          "sleep": 6
+        }
+      },
+      "events": {
+        "呼吸过缓": 5
+      },
+      "thresholds": {
+        "呼吸过速": 19.0,
+        "呼吸过缓": 14.0,
+        "心动过速": 86.0,
+        "心动过缓": 46.0
+      },
+      "firstRecord": "2026-07-26 18:07:27",
+      "lastRecord": "2026-08-02 18:06:41"
+    },
+    "CAA241100756": {
+      "vital": {
+        "heart": {
+          "count": 4819,
+          "avg": 67.0,
+          "min": 44.0,
+          "max": 95.0
+        },
+        "breath": {
+          "count": 4819,
+          "avg": 17.9,
+          "min": 7.0,
+          "max": 26.0
+        }
+      },
+      "bloodPressure": {
+        "count": 8487,
+        "sbpAvg": 131.8,
+        "dbpAvg": 82.9,
+        "sbpRange": [
+          130.0,
+          136.0
+        ],
+        "dbpRange": [
+          82.0,
+          85.0
+        ]
+      },
+      "movement": {
+        "count": 2221,
+        "activityAvg": 2230.2,
+        "activityMax": 34716.0,
+        "codes": {
+          "1": 1693,
+          "0": 528
+        }
+      },
+      "bed": {
+        "count": 7158,
+        "states": {
+          "0": 3543,
+          "1": 3615
+        }
+      },
+      "sleep": {
+        "segments": 142,
+        "types": {
+          "1": 110,
+          "2": 32
+        },
+        "wakeEvents": {
+          "up": 7,
+          "sleep": 6
+        }
+      },
+      "events": {
+        "呼吸过缓": 2,
+        "心动过缓": 1
+      },
+      "thresholds": {
+        "呼吸过速": 24.0,
+        "呼吸过缓": 12.0,
+        "心动过速": 87.0,
+        "心动过缓": 47.0
+      },
+      "firstRecord": "2026-07-26 18:08:24",
+      "lastRecord": "2026-08-02 18:06:01"
+    },
+    "CAA241100774": {
+      "vital": {
+        "heart": {
+          "count": 7065,
+          "avg": 62.7,
+          "min": 45.0,
+          "max": 95.0
+        },
+        "breath": {
+          "count": 7065,
+          "avg": 17.4,
+          "min": 5.0,
+          "max": 26.0
+        }
+      },
+      "bloodPressure": {
+        "count": 12197,
+        "sbpAvg": 110.7,
+        "dbpAvg": 62.2,
+        "sbpRange": [
+          105.0,
+          118.0
+        ],
+        "dbpRange": [
+          60.0,
+          65.0
+        ]
+      },
+      "movement": {
+        "count": 4098,
+        "activityAvg": 9140.4,
+        "activityMax": 48111.0,
+        "codes": {
+          "1": 3720,
+          "0": 378
+        }
+      },
+      "bed": {
+        "count": 7631,
+        "states": {
+          "0": 2651,
+          "1": 4980
+        }
+      },
+      "sleep": {
+        "segments": 134,
+        "types": {
+          "1": 118,
+          "2": 16
+        },
+        "wakeEvents": {
+          "up": 7,
+          "sleep": 6
+        }
+      },
+      "events": {
+        "呼吸过缓": 2
+      },
+      "thresholds": {
+        "心动过速": 84.0,
+        "心动过缓": 53.0,
+        "呼吸过速": 23.0,
+        "呼吸过缓": 12.0
+      },
+      "firstRecord": "2026-07-26 18:08:23",
+      "lastRecord": "2026-08-02 18:07:11"
+    },
+    "CAA241100810": {
+      "vital": {
+        "heart": {
+          "count": 7995,
+          "avg": 63.0,
+          "min": 44.0,
+          "max": 90.0
+        },
+        "breath": {
+          "count": 7995,
+          "avg": 17.8,
+          "min": 6.0,
+          "max": 26.0
+        }
+      },
+      "bloodPressure": {
+        "count": 12726,
+        "sbpAvg": 132.6,
+        "dbpAvg": 83.3,
+        "sbpRange": [
+          130.0,
+          136.0
+        ],
+        "dbpRange": [
+          82.0,
+          85.0
+        ]
+      },
+      "movement": {
+        "count": 4456,
+        "activityAvg": 4112.3,
+        "activityMax": 35220.0,
+        "codes": {
+          "1": 3897,
+          "0": 559
+        }
+      },
+      "bed": {
+        "count": 8004,
+        "states": {
+          "0": 2827,
+          "1": 5177
+        }
+      },
+      "sleep": {
+        "segments": 101,
+        "types": {
+          "1": 92,
+          "2": 9
+        },
+        "wakeEvents": {
+          "up": 7,
+          "sleep": 6
+        }
+      },
+      "events": {
+        "呼吸过缓": 3,
+        "心动过缓": 1
+      },
+      "thresholds": {
+        "心动过速": 82.0,
+        "心动过缓": 46.0,
+        "呼吸过速": 25.0,
+        "呼吸过缓": 12.0
+      },
+      "firstRecord": "2026-07-26 18:08:23",
+      "lastRecord": "2026-08-02 18:07:00"
+    },
+    "CAA241100851": {
+      "vital": {
+        "heart": {
+          "count": 6475,
+          "avg": 59.9,
+          "min": 47.0,
+          "max": 83.0
+        },
+        "breath": {
+          "count": 6475,
+          "avg": 13.8,
+          "min": 7.0,
+          "max": 26.0
+        }
+      },
+      "bloodPressure": {
+        "count": 11101,
+        "sbpAvg": 132.1,
+        "dbpAvg": 83.0,
+        "sbpRange": [
+          130.0,
+          136.0
+        ],
+        "dbpRange": [
+          82.0,
+          85.0
+        ]
+      },
+      "movement": {
+        "count": 2195,
+        "activityAvg": 7507.5,
+        "activityMax": 66115.0,
+        "codes": {
+          "1": 1969,
+          "0": 226
+        }
+      },
+      "bed": {
+        "count": 7522,
+        "states": {
+          "0": 3090,
+          "1": 4432
+        }
+      },
+      "sleep": {
+        "segments": 136,
+        "types": {
+          "1": 114,
+          "2": 22
+        },
+        "wakeEvents": {
+          "up": 7,
+          "sleep": 7
+        }
+      },
+      "events": {
+        "呼吸过缓": 1
+      },
+      "thresholds": {
+        "呼吸过速": 17.0,
+        "心动过速": 78.0,
+        "心动过缓": 50.0,
+        "呼吸过缓": 11.0
+      },
+      "firstRecord": "2026-07-26 18:08:00",
+      "lastRecord": "2026-08-02 18:06:02"
+    },
+    "CAA241100882": {
+      "vital": {
+        "heart": {
+          "count": 9992,
+          "avg": 61.5,
+          "min": 46.0,
+          "max": 94.0
+        },
+        "breath": {
+          "count": 9992,
+          "avg": 17.0,
+          "min": 6.0,
+          "max": 26.0
+        }
+      },
+      "bloodPressure": {
+        "count": 18481,
+        "sbpAvg": 112.4,
+        "dbpAvg": 63.0,
+        "sbpRange": [
+          105.0,
+          118.0
+        ],
+        "dbpRange": [
+          60.0,
+          65.0
+        ]
+      },
+      "movement": {
+        "count": 8739,
+        "activityAvg": 5976.4,
+        "activityMax": 59493.0,
+        "codes": {
+          "1": 7809,
+          "0": 930
+        }
+      },
+      "bed": {
+        "count": 8290,
+        "states": {
+          "1": 7756,
+          "0": 534
+        }
+      },
+      "sleep": {
+        "segments": 72,
+        "types": {
+          "1": 64,
+          "2": 8
+        },
+        "wakeEvents": {
+          "up": 7,
+          "sleep": 6
+        }
+      },
+      "events": {
+        "呼吸过缓": 1
+      },
+      "thresholds": {
+        "呼吸过速": 25.0,
+        "呼吸过缓": 11.0,
+        "心动过速": 84.0,
+        "心动过缓": 51.0
+      },
+      "firstRecord": "2026-07-26 18:07:29",
+      "lastRecord": "2026-08-02 18:07:11"
+    },
+    "CAA241100914": {
+      "vital": {
+        "heart": {
+          "count": 4626,
+          "avg": 62.2,
+          "min": 48.0,
+          "max": 89.0
+        },
+        "breath": {
+          "count": 4626,
+          "avg": 14.8,
+          "min": 7.0,
+          "max": 26.0
+        }
+      },
+      "bloodPressure": {
+        "count": 6916,
+        "sbpAvg": 107.1,
+        "dbpAvg": 60.7,
+        "sbpRange": [
+          105.0,
+          118.0
+        ],
+        "dbpRange": [
+          60.0,
+          65.0
+        ]
+      },
+      "movement": {
+        "count": 1281,
+        "activityAvg": 5199.0,
+        "activityMax": 34826.0,
+        "codes": {
+          "1": 1054,
+          "0": 227
+        }
+      },
+      "bed": {
+        "count": 5312,
+        "states": {
+          "0": 2216,
+          "10": 45,
+          "1": 3051
+        }
+      },
+      "sleep": {
+        "segments": 107,
+        "types": {
+          "1": 90,
+          "2": 17
+        },
+        "wakeEvents": {
+          "up": 7,
+          "sleep": 6
+        }
+      },
+      "events": {
+        "呼吸过缓": 1
+      },
+      "thresholds": {
+        "呼吸过速": 17.0,
+        "呼吸过缓": 12.0,
+        "心动过速": 83.0,
+        "心动过缓": 49.0
+      },
+      "firstRecord": "2026-07-26 18:13:37",
+      "lastRecord": "2026-08-02 17:55:25"
+    }
+  }
+}
