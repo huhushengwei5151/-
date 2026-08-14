@@ -1,17 +1,17 @@
 import { env } from "cloudflare:workers";
 import { knowledgeStats, retrieveKnowledge } from "../../../../lib/rag";
-import { evaluateRag } from "../../../../lib/ai-evaluation";
+import { evaluateAiBenchmark, evaluateRag } from "../../../../lib/ai-evaluation";
 
 type CareTask = "daily_report" | "weekly_report" | "risk_summary" | "care_plan" | "quick_qa" | "personal_report" | "work_plan" | "institution_report";
 type CareRequest = { task?: CareTask; residentId?: string; context?: string };
-const promptVersion = "care-personalized-v4";
+const promptVersion = "care-institution-qa-v5";
 
 const taskLabels: Record<CareTask, string> = {
   daily_report: "当日护理摘要",
   weekly_report: "7天趋势小结",
   risk_summary: "风险复核清单",
   care_plan: "护理行动建议",
-  quick_qa: "护理健康快速问答",
+  quick_qa: "全体长者护理问答",
   personal_report: "个人健康报告解读",
   work_plan: "护理员每日工作计划",
   institution_report: "机构健康报告",
@@ -22,10 +22,10 @@ const taskGuidance: Record<CareTask, string> = {
   weekly_report: "概括7天趋势、重点对象、数据质量和复核建议。",
   risk_summary: "输出事件事实、风险依据、立即复核动作和升级条件。",
   care_plan: "输出可执行护理行动、观察项、记录要求和交班事项。",
-  quick_qa: "先直接回答护理员针对当前长者提出的问题，再逐条关联该长者的数据依据、知识来源、可执行动作和必须人工确认的资料。",
+  quick_qa: "面向机构全体长者回答护理员问题。先给直接结论，再列出涉及的重点对象、对应数据依据、当班动作、护理资源安排和升级条件；问题涉及单人时也要说明其在机构任务中的优先级。",
   personal_report: "生成针对当前长者的个人健康报告：个体资料卡、该对象数据特征、已识别事件、针对性护理动作、完成标准、升级条件、待补资料和数据局限。",
   work_plan: "生成当班工作计划：按高/中/常规优先级列出对象、原因、执行动作、完成标准和交班事项；不得虚构未提供的工作。",
-  institution_report: "生成机构健康报告：总体概览、重点风险对象、群体趋势、数据质量、护理资源建议和报告局限。",
+  institution_report: "生成机构健康报告：重点风险对象、护理资源建议、当班执行清单和群体趋势。护理资源建议必须放在正文前半部分；数据质量与局限仅保留必要的一段使用说明。",
 };
 
 const outputContracts: Record<CareTask, string> = {
@@ -33,10 +33,10 @@ const outputContracts: Record<CareTask, string> = {
   weekly_report: "严格按以下栏目输出：### 周期与数据覆盖；### 重点对象；### 7天趋势；### 数据质量；### 护理建议；### 报告局限。",
   risk_summary: "严格按以下栏目输出：### 事件结论；### 数据事实；### 风险复核；### 本班次动作；### 升级条件；### 记录要求。",
   care_plan: "严格按以下栏目输出：### 护理目标；### 执行动作；### 观察项目；### 完成标准；### 交班事项；### 使用边界。",
-  quick_qa: "严格按以下栏目输出：### 直接回答；### 为什么这样说；### 现在要做什么；### 怎样算完成；### 什么情况要马上上报；### 还需要补充什么。",
+  quick_qa: "严格按以下栏目输出：### 直接回答；### 重点对象；### 数据依据；### 现在要做什么；### 护理资源怎么安排；### 什么情况要马上上报。每项动作写明对象，不得把群体数据冒充个人结论。",
   personal_report: "严格按以下栏目输出：### 个体资料卡；### 该对象的主要护理关注；### 个体数据依据；### 针对性护理行动清单；### 观察与完成标准；### 升级条件；### 待人工补充资料；### 数据质量与局限。每项行动只写一个动作，并使用‘长者姓名｜依据｜现在做｜完成后记录’格式。",
   work_plan: "严格按以下栏目输出：### 本班次总览；### 高优先级任务；### 中优先级任务；### 常规任务；### 完成标准；### 交班清单。每项任务使用“对象-依据-动作-完成标准”格式。",
-  institution_report: "严格按以下栏目输出：### 报告摘要；### 数据覆盖；### 重点对象；### 群体趋势；### 护理资源建议；### 数据质量；### 报告局限。",
+  institution_report: "严格按以下栏目输出：### 报告摘要；### 重点对象；### 护理资源建议；### 当班执行清单；### 群体趋势；### 数据依据；### 使用说明。护理资源建议按“优先对象—任务—所需协作—交班内容”表达，不虚构人员数量；使用说明最多两条。",
 };
 
 const personalizationRules = `当任务涉及单个长者时，必须执行以下个体化规则：
@@ -122,7 +122,11 @@ function contextSection(context: string, label: string) {
 function fallbackContent(input: CareRequest, context: string, evidence: ReturnType<typeof retrieveKnowledge>, reason: "timeout" | "safety" | "upstream" = "timeout") {
   const references = evidence.slice(0, 4).map((item, index) => `- [来源${index + 1}] ${item.source}｜${item.locator}｜${item.title}`).join("\n");
   const explanation = reason === "safety" ? "模型初稿包含缺少数据依据的健康判断，已由证据安全闸门拦截。以下为本地RAG生成的安全复核版本。" : reason === "upstream" ? "上游模型服务当前不可用，已自动切换为本地RAG个体化复核版本。" : "模型未在等待窗口内返回，已自动切换为本地RAG个体化复核版本。";
-  if (input.task === "personal_report" || input.task === "quick_qa") {
+  if (input.task === "quick_qa") {
+    const question = context.match(/护理员问题：([^\n]+)/)?.[1]?.trim() || "当前全院最需要关注什么";
+    return `### 生成说明\n${explanation}\n\n### 直接回答\n针对“${question}”，应先复核页面已标记的重点对象，再安排其余长者的常规观察；设备数据缺口应转交系统工程端，不应当作健康异常。\n\n### 重点对象\n${context.includes("重点事件：") ? `[住户数据] ${context.match(/重点事件：([^\n]+)/)?.[1] || "请查看页面重点事件"}` : "[住户数据] 请按页面重点事件列表逐人复核。"}\n\n### 数据依据\n- [住户数据] 当前页面覆盖机构全体长者、健康记录、夜间数据与健康事件。\n- 护理规则依据本次检索到的知识来源，需结合现场观察人工确认。\n\n### 现在要做什么\n- **重点对象｜** 本班次先核对原始事件并观察当前状态，记录事件时间、原始值、现场观察和处理状态。\n- **其他长者｜** 按既定巡查任务完成常规观察，发现变化时补充记录并上报。\n- **数据缺口对象｜** 记录现场情况与设备记录的差异，转交系统工程端检查断传、遮挡、安装位置或补传。\n\n### 护理资源怎么安排\n- 先把当班注意力安排给页面已标记的高风险和中风险对象，再处理常规观察与记录。\n- 需要设备排查的事项单独交给系统工程端，避免占用护理员进行技术诊断。\n- 交班时明确未完成对象、已做动作和下一步责任人，不虚构人员数量。\n\n### 什么情况要马上上报\n现场发现高风险情况时，立即执行机构既定流程并联系医护人员；无机构依据时不新增数值阈值。\n\n### 检索来源\n${references}`;
+  }
+  if (input.task === "personal_report") {
     const resident = input.residentId?.trim() || "当前长者";
     const snapshot = contextSection(context, "当前个体快照");
     const night = contextSection(context, "该对象夜间数据");
@@ -131,6 +135,10 @@ function fallbackContent(input: CareRequest, context: string, evidence: ReturnTy
     const confirmed = contextSection(context, "护理员人工补充的个体资料");
     const missing = contextSection(context, "个体护理资料缺口");
     return `### 生成说明\n${explanation}\n\n### 个体资料卡\n**对象：** ${resident}\n\n[住户数据] ${snapshot}\n\n### 该对象的主要护理关注\n- **${resident}｜健康事件：** [住户数据] ${events}\n- **${resident}｜夜间记录：** [住户数据] ${night}\n- **${resident}｜记录缺口：** [住户数据] ${quality}\n\n### 针对性护理行动清单\n- **${resident}｜依据：** 上述健康事件。**现在做：** 本班次核对原始记录并现场观察当前状态。**完成后记录：** 事件时间、原始值、观察结果和处理状态。\n- **${resident}｜依据：** 护理员已确认“${confirmed}”。**现在做：** 按确认资料提供相应协助。**完成后记录：** 实际协助内容和长者情况。\n- **${resident}｜依据：** 上述记录缺口。**现在做：** 现场情况与设备记录不一致时，转交系统工程端检查断传、遮挡、安装位置或补传。**完成后记录：** 不一致内容和转交状态。\n\n### 观察与完成标准\n每项行动均已写明对象、依据、现场观察、处理结果和待交班事项。\n\n### 升级条件\n现场发现高风险情况时，立即执行机构既定流程并联系医护人员；无机构依据时不新增数值阈值。\n\n### 待人工补充资料\n[住户数据] ${missing}\n\n### 数据质量与局限\n设备记录需要结合现场观察；本结果不提供疾病诊断、用药调整或紧急处置替代。\n\n### 检索来源\n${references}`;
+  }
+  if (input.task === "institution_report") {
+    const events = context.match(/重点事件：([^\n]+)/)?.[1] || "请按页面重点事件列表逐人复核";
+    return `### 报告摘要\n${explanation}\n\n### 重点对象\n[住户数据] ${events}\n\n### 护理资源建议\n- **优先对象：** 先安排当班护理力量复核页面已标记的高风险与中风险对象。**任务：** 核对原始事件并现场观察。**协作：** 需要医疗判断时联系医护人员。**交班：** 记录已做动作和未完成事项。\n- **数据缺口对象：** 护理员记录现场与设备数据差异，系统工程端负责断传、遮挡、安装位置或补传排查。\n- **其他长者：** 维持机构既定常规观察与记录，不因本报告减少日常护理。\n\n### 当班执行清单\n- 逐人核对重点事件、事件时间和原始值。\n- 完成现场观察并记录客观结果。\n- 将设备问题与健康事件分开转交。\n- 交班前标明未完成对象、下一步和责任环节。\n\n### 群体趋势\n[住户数据] ${context.match(/每日概览：([^\n]+)/)?.[1] || "当前页面提供7日机构趋势，需结合每日记录查看。"}\n\n### 数据依据\n[住户数据] ${context.match(/数据总量：([^\n]+)/)?.[1] || "当前页面健康数据。"}\n\n### 使用说明\n- 设备记录必须结合现场观察，部分日统计不得外推为完整周期。\n- 本报告不提供疾病诊断、用药调整或紧急处置替代。\n\n### 检索来源\n${references}`;
   }
   return `### 生成说明\n${explanation}\n\n### 数据事实\n**分析对象：** ${input.residentId?.trim() || "未指定对象"}\n\n[住户数据] ${context}\n\n### 护理复核重点\n- 核对原始记录中的对象、设备、事件时间和值，区分健康事件、数据质量问题和设备问题。\n- 结合现场观察确认长者当前状态，不把设备数据单独作为健康结论。\n- 对页面标记的重点对象优先完成人工复核，并记录事实依据。\n\n### 护理员可执行动作\n- 本班次完成长者状态观察，并将客观结果写入护理记录。\n- 若设备数据与现场情况不一致，记录差异并转交系统工程端检查安装、遮挡、供电、网络、断传或补传。\n- 若现场发现高风险情况，立即执行机构既定流程并联系医护人员。\n\n### 完成与交班标准\n- 已记录复核对象、事件时间、原始数据、现场观察和后续处理状态。\n- 未完成事项应明确交接给下一班次，不把待确认信息写成已确认事实。\n\n### 使用边界\n本结果仅依据页面健康数据和本地知识检索生成，不提供疾病诊断、用药调整或紧急处置替代。\n\n### 检索来源\n${references}`;
 }
@@ -148,7 +156,7 @@ export async function GET() {
   const config = runtimeConfig();
   const expires = Math.floor(Date.now() / 1000) + 43200;
   const session = config.accessKey ? `${expires}.${await signSiteSession(config.accessKey, expires)}` : "";
-  return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), siteSession: Boolean(session), model: config.model, protocol: config.protocol, provider: config.provider, environment: config.environment, expiresAt: config.expiresAt, promptVersion, responseMethod: "五层个体化护理模板", rag: knowledgeStats(), retrievalValidation: evaluateRag(), supportedProviders: ["Anthropic兼容", "OpenAI兼容", "阿里云百炼", "其他兼容网关"] } }, session ? { headers: { "set-cookie": `anlan_ai_session=${session}; Path=/api/ai; HttpOnly; Secure; SameSite=Strict; Max-Age=43200`, "cache-control": "no-store" } } : undefined);
+  return Response.json({ code: 0, msg: "success", data: { configured: Boolean(config.apiKey && config.baseUrl && config.accessKey), siteSession: Boolean(session), model: config.model, protocol: config.protocol, provider: config.provider, environment: config.environment, expiresAt: config.expiresAt, promptVersion, responseMethod: "五层护理决策模板", rag: knowledgeStats(), retrievalValidation: evaluateRag(), qaBenchmark: evaluateAiBenchmark(), supportedProviders: ["Anthropic兼容", "OpenAI兼容", "阿里云百炼", "其他兼容网关"] } }, session ? { headers: { "set-cookie": `anlan_ai_session=${session}; Path=/api/ai; HttpOnly; Secure; SameSite=Strict; Max-Age=43200`, "cache-control": "no-store" } } : undefined);
 }
 
 export async function POST(request: Request) {

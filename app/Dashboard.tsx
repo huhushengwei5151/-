@@ -11,7 +11,7 @@ type AiMode = "quick_qa" | "personal_report" | "work_plan" | "institution_report
 type ChatMessage = { role: "assistant" | "user"; text: string };
 
 const aiModes: Array<{ key: AiMode; title: string; subtitle: string; badge: string }> = [
-  { key: "quick_qa", title: "AI护理问答", subtitle: "快速回答健康数据与护理问题", badge: "已有功能优化" },
+  { key: "quick_qa", title: "全体长者护理问答", subtitle: "面向机构全部长者统一提问", badge: "全院问答" },
   { key: "personal_report", title: "个人健康报告", subtitle: "在线解读一位长者并导出PDF", badge: "已有功能优化" },
   { key: "work_plan", title: "今日护理计划", subtitle: "按风险生成当班工作优先级", badge: "赛题2新功能" },
   { key: "institution_report", title: "机构健康报告", subtitle: "汇总群体趋势并导出PDF", badge: "赛题2新功能" },
@@ -60,6 +60,10 @@ const careHeadingLabels: Record<string, { label: string; hint: string; tone: str
   "升级条件": { label: "什么情况要马上上报", hint: "出现高风险情况时按机构流程处理", tone: "urgent" },
   "待人工补充资料": { label: "还需要补充什么", hint: "缺失内容不由AI猜测", tone: "missing" },
   "数据质量与局限": { label: "使用时要注意", hint: "设备数据需要结合现场观察", tone: "boundary" },
+  "护理资源建议": { label: "护理资源怎么安排", hint: "按重点对象、任务和协作关系安排", tone: "action" },
+  "护理资源怎么安排": { label: "护理资源怎么安排", hint: "先处理重点对象，再安排常规任务", tone: "action" },
+  "当班执行清单": { label: "本班次怎么执行", hint: "按顺序完成、记录并交班", tone: "action" },
+  "使用说明": { label: "使用说明", hint: "只保留必要的人工复核边界", tone: "boundary" },
   "检索来源": { label: "参考资料", hint: "本次匹配到的护理知识", tone: "source" },
 };
 
@@ -125,7 +129,7 @@ function buildInstitutionAiContext() {
     `重点事件：${baselineAlerts.map((item) => `${item.person}｜${item.title}｜${item.detail}`).join("；")}`,
     `每日概览：${dailyBaseline.map((item) => `${item.date} 心率${item.heartAvg}/呼吸${item.breathAvg}/在床率${item.inBedRatio}%/事件${item.events}`).join("；")}`,
     `数据质量：设备完整率46%–99%，存在重复时间戳与超过5分钟间隔；08-02仅统计至18:07。`,
-    `输出要求：先列当班优先级，再按人给出护理复核动作、升级条件和数据局限；不得诊断或调整用药。`,
+    `输出要求：面向机构全体长者，先列重点对象与护理资源安排，再给出当班动作、完成记录和升级条件；数据质量与局限只保留必要说明，不得诊断或调整用药。`,
   ].join("\n");
 }
 
@@ -153,11 +157,12 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [aiTask, setAiTask] = useState("personal_report");
   const [aiMode, setAiMode] = useState<AiMode>("personal_report");
   const [institutionPeriod, setInstitutionPeriod] = useState<"week" | "month">("week");
-  const [aiQuestion, setAiQuestion] = useState("请帮我解释这位长者当前最需要关注的健康信息，并给出本班次复核步骤。");
+  const [aiQuestion, setAiQuestion] = useState("请说明全院哪些长者需要优先关注，并给出本班次的护理资源安排。");
   const [aiCareNotes, setAiCareNotes] = useState("");
-  const [aiChatMessages, setAiChatMessages] = useState<ChatMessage[]>([{ role: "assistant", text: "您好，我可以结合长者健康数据和护理知识回答问题。请选择长者后直接提问。" }]);
+  const [aiChatMessages, setAiChatMessages] = useState<ChatMessage[]>([{ role: "assistant", text: "您好，我已载入机构全体长者的健康数据。可以直接询问重点对象、夜间风险、护理任务或资源安排。" }]);
   const [aiSubmitting, setAiSubmitting] = useState(false);
   const [aiElapsed, setAiElapsed] = useState(0);
+  const [aiLastElapsedMs, setAiLastElapsedMs] = useState<number | null>(null);
   const [aiFallback, setAiFallback] = useState(false);
   const [aiResultProvider, setAiResultProvider] = useState("");
   const [aiResident, setAiResident] = useState(devices[2]?.person ?? devices[0].person);
@@ -165,6 +170,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [aiSources, setAiSources] = useState<Array<{ ref: string; source: string; locator: string; title: string }>>([]);
   const [ragStats, setRagStats] = useState({ chunks: 0, sources: 0, characters: 0 });
   const [ragValidation, setRagValidation] = useState({ passed: 0, total: 5, rate: 0 });
+  const [aiBenchmark, setAiBenchmark] = useState({ name: "全体长者护理问答本地基准 v1", definition: "等待基准运行", passed: 0, total: 10, rate: 0, p50Ms: 0, p95Ms: 0 });
   const [adapterCounters, setAdapterCounters] = useState<Array<{ adapter: string; status: string; count: number }>>([]);
   const [commandCounts, setCommandCounts] = useState<Array<{ status: string; count: number }>>([]);
   const [recentCommands, setRecentCommands] = useState<Array<{ command_id: string; device_id: string; command_type: string; status: string; attempts: number; max_attempts: number; last_failure_reason: string | null }>>([]);
@@ -220,6 +226,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
       setAiSessionReady(Boolean(result.data?.siteSession));
       setRagStats(result.data?.rag || { chunks: 0, sources: 0, characters: 0 });
       setRagValidation(result.data?.retrievalValidation || { passed: 0, total: 5, rate: 0 });
+      setAiBenchmark(result.data?.qaBenchmark || { name: "全体长者护理问答本地基准 v1", definition: "等待基准运行", passed: 0, total: 10, rate: 0, p50Ms: 0, p95Ms: 0 });
     }).catch(() => { setAiConfigured(false); setAiSessionReady(false); });
   }, [view]);
 
@@ -274,7 +281,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   async function submitAi(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setAiSubmitting(true); setAiElapsed(0); setAiFallback(false); setAiResultProvider("");
+    setAiSubmitting(true); setAiElapsed(0); setAiLastElapsedMs(null); setAiFallback(false); setAiResultProvider("");
     setAiResult(""); setAiSources([]);
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 65000);
@@ -293,7 +300,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
       }
       setAiResult(result.code === 0 ? result.data.content : `暂时无法生成：${result.msg}`);
       if (result.code === 0) {
-        setAiSources(result.data.sources ?? []); setAiFallback(Boolean(result.data.fallback)); setAiResultProvider(result.data.provider || aiProvider); setAiResponseMethod(result.data.responseMethod || "五层专业护理模板");
+        setAiSources(result.data.sources ?? []); setAiFallback(Boolean(result.data.fallback)); setAiResultProvider(result.data.provider || aiProvider); setAiResponseMethod(result.data.responseMethod || "五层专业护理模板"); setAiLastElapsedMs(Number(result.data.elapsedMs) || 0);
         if (aiMode === "quick_qa") {
           const question = String(form.get("question") ?? aiQuestion).trim();
           setAiChatMessages((messages) => [...messages, { role: "user", text: question }, { role: "assistant", text: result.data.content }]);
@@ -308,8 +315,8 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   }
 
   function selectAiMode(mode: AiMode, person = aiResident) {
-    setAiMode(mode); setAiTask(mode); setAiResult(""); setAiSources([]); setAiFallback(false); setAiResultProvider("");
-    if (mode === "personal_report" || mode === "quick_qa") setAiContext(buildResidentAiContext(person));
+    setAiMode(mode); setAiTask(mode); setAiResult(""); setAiSources([]); setAiFallback(false); setAiResultProvider(""); setAiLastElapsedMs(null);
+    if (mode === "personal_report") setAiContext(buildResidentAiContext(person));
     else setAiContext(buildInstitutionAiContext());
   }
 
@@ -319,11 +326,11 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     if (selected !== aiResident) setAiCareNotes("");
     const mode: AiMode = task === "daily_report" || task === "work_plan" ? "work_plan" : task === "weekly_report" || task === "institution_report" ? "institution_report" : task === "risk_summary" || task === "quick_qa" ? "quick_qa" : "personal_report";
     setAiMode(mode); setAiTask(mode);
-    setAiContext(extra || (mode === "quick_qa" || mode === "personal_report" ? buildResidentAiContext(selected) : buildInstitutionAiContext()));
+    setAiContext(mode === "personal_report" ? (extra || buildResidentAiContext(selected)) : mode === "quick_qa" && extra ? `${buildInstitutionAiContext()}\n【当前点选事件】${extra}` : (extra || buildInstitutionAiContext()));
     if (mode === "quick_qa" && extra) setAiQuestion("请复核当前健康事件，说明事实依据、本班次护理动作和升级条件。");
     setAiResult("");
     setAiSources([]);
-    setAiFallback(false); setAiResultProvider("");
+    setAiFallback(false); setAiResultProvider(""); setAiLastElapsedMs(null);
     setView("ai");
   }
 
@@ -334,6 +341,9 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     const subject = aiMode === "personal_report" ? `${aiResident} · ${devices.find((item) => item.person === aiResident)?.room ?? "床位待确认"}` : "机构全体长者";
     const generatedAt = new Date().toLocaleString("zh-CN", { hour12: false });
     const period = aiMode === "institution_report" && institutionPeriod === "month" ? "月报（当前真实数据覆盖 2026-07-26 至 2026-08-02，数据不足部分不外推）" : "2026-07-26 至 2026-08-02";
+    const mainHeading = aiMode === "institution_report" ? "一、护理资源建议与执行安排" : aiMode === "work_plan" ? "一、当班护理任务与资源安排" : "一、针对性护理建议";
+    const dataHeading = aiMode === "institution_report" ? "二、资源配置的数据依据" : "二、护理建议的数据依据";
+    const dataSummary = aiMode === "personal_report" ? individualAiContext : aiMode === "institution_report" ? `机构范围：10位脱敏长者、10台雷达设备。\n数据周期：2026-07-26至2026-08-02；08-02仅统计至18:07。\n数据总量：${datasetTotals.rows.toLocaleString()}条；业务事件：${datasetTotals.businessEvents}条。\n重点对象：${baselineAlerts.map((item) => `${item.person}（${item.title}）`).join("、")}。\n说明：设备记录须与现场观察复核；数据缺口转交系统工程端。` : aiContext;
     const escapeHtml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     const inline = (value: string) => escapeHtml(value).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
     const reportBody = aiResult.split("\n").map((line) => {
@@ -349,7 +359,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     const reportWindow = window.open("", "_blank");
     if (!reportWindow) return;
     reportWindow.opener = null;
-    reportWindow.document.write(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(title)}_${escapeHtml(generatedAt.replace(/[/:\s]/g, "-"))}</title><style>@page{size:A4;margin:16mm 15mm 18mm}*{box-sizing:border-box}body{font-family:"PingFang SC","Microsoft YaHei",Arial,sans-serif;color:#18312a;margin:0;font-size:12px;line-height:1.75}.report-header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #168b6b;padding-bottom:13px}.brand{display:flex;align-items:center;gap:10px}.brand-mark{width:38px;height:38px;border-radius:10px;background:#163d32;color:#fff;display:grid;place-items:center;font-weight:800}.brand strong{display:block;font-size:16px}.brand small,.report-code{color:#64776f;font-size:10px}h1{font-size:25px;margin:22px 0 5px;line-height:1.35}.subtitle{color:#547067;margin:0 0 18px}.meta-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#dce8e3;border:1px solid #dce8e3;border-radius:8px;overflow:hidden;margin-bottom:22px}.meta-grid div{background:#f7faf9;padding:9px 11px}.meta-grid span{display:block;color:#70817b;font-size:9px}.meta-grid b{font-size:11px}.section-title{font-size:15px;margin:22px 0 9px;padding-left:9px;border-left:4px solid #168b6b}.report-body h2{font-size:15px;margin:20px 0 8px;padding:7px 10px;background:#eef7f3;border-radius:6px;break-after:avoid}.report-body p{margin:5px 0}.report-body strong{color:#153f33}.bullet{display:grid;grid-template-columns:8px 1fr;gap:6px;align-items:start;margin:5px 0;padding-left:5px;break-inside:avoid}.bullet i{width:5px;height:5px;background:#289275;border-radius:50%;margin-top:8px}.bullet p{margin:0}.space{height:5px}.data-box{white-space:pre-wrap;background:#f7faf9;border:1px solid #dce8e3;border-radius:8px;padding:12px;font-size:10px;line-height:1.65;color:#52665f}table{width:100%;border-collapse:collapse;font-size:9px;table-layout:fixed}th,td{border:1px solid #dce8e3;padding:6px;vertical-align:top;overflow-wrap:anywhere}th{background:#eef7f3;text-align:left}th:first-child,td:first-child{width:12%}th:nth-child(2),td:nth-child(2){width:30%}.boundary{margin-top:20px;padding:11px 13px;background:#fff7e9;border-left:4px solid #ca8a32;color:#765421;break-inside:avoid}.sign-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:28px}.sign-grid div{border-top:1px solid #8ca099;padding-top:7px;color:#60736c}.footer{margin-top:25px;border-top:1px solid #dce8e3;padding-top:8px;color:#7a8984;font-size:9px;text-align:center}@media screen{body{max-width:820px;margin:32px auto;padding:32px;box-shadow:0 8px 35px rgba(24,49,42,.12)} }@media print{.report-body h2,.bullet,.boundary,table{break-inside:avoid}.footer{position:running(footer)}}</style></head><body><header class="report-header"><div class="brand"><span class="brand-mark">安澜</span><span><strong>安澜智慧看护中台</strong><small>护理信息整理与人工复核报告</small></span></div><span class="report-code">AI辅助 · 需人工复核</span></header><h1>${escapeHtml(title)}</h1><p class="subtitle">${escapeHtml(reportType)}</p><section class="meta-grid"><div><span>报告对象</span><b>${escapeHtml(subject)}</b></div><div><span>报告周期</span><b>${escapeHtml(period)}</b></div><div><span>生成时间</span><b>${escapeHtml(generatedAt)}</b></div><div><span>生成方式</span><b>${escapeHtml(aiResultProvider || "AI护理助手")} ${aiFallback ? "· RAG兜底" : "· RAG增强"}</b></div></section><h2 class="section-title">一、护理建议与报告正文</h2><section class="report-body">${reportBody}</section><h2 class="section-title">二、分析使用的数据摘要</h2><div class="data-box">${escapeHtml(aiMode === "personal_report" ? individualAiContext : aiContext)}</div><h2 class="section-title">三、知识来源与引用依据</h2><table><thead><tr><th>编号</th><th>资料名称</th><th>位置</th><th>主题</th></tr></thead><tbody>${sourceRows}</tbody></table><div class="boundary"><strong>使用边界</strong><br>本报告用于护理信息整理、风险复核、工作计划与交班辅助，不提供疾病诊断、用药调整或紧急处置替代。高风险情况仍应执行机构既定流程并联系医护人员。</div><section class="sign-grid"><div>护理员复核签字：</div><div>复核时间：</div></section><footer class="footer">安澜智慧看护中台 · 本报告包含健康相关信息，请按机构制度妥善保管</footer><script>window.onload=()=>window.print()<\/script></body></html>`);
+    reportWindow.document.write(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(title)}_${escapeHtml(generatedAt.replace(/[/:\s]/g, "-"))}</title><style>@page{size:A4;margin:16mm 15mm 18mm}*{box-sizing:border-box}body{font-family:"PingFang SC","Microsoft YaHei",Arial,sans-serif;color:#18312a;margin:0;font-size:12px;line-height:1.75}.report-header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #168b6b;padding-bottom:13px}.brand{display:flex;align-items:center;gap:10px}.brand-mark{width:38px;height:38px;border-radius:10px;background:#163d32;color:#fff;display:grid;place-items:center;font-weight:800}.brand strong{display:block;font-size:16px}.brand small,.report-code{color:#64776f;font-size:10px}h1{font-size:25px;margin:22px 0 5px;line-height:1.35}.subtitle{color:#547067;margin:0 0 18px}.meta-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#dce8e3;border:1px solid #dce8e3;border-radius:8px;overflow:hidden;margin-bottom:22px}.meta-grid div{background:#f7faf9;padding:9px 11px}.meta-grid span{display:block;color:#70817b;font-size:9px}.meta-grid b{font-size:11px}.section-title{font-size:15px;margin:22px 0 9px;padding-left:9px;border-left:4px solid #168b6b}.report-body h2{font-size:15px;margin:20px 0 8px;padding:7px 10px;background:#eef7f3;border-radius:6px;break-after:avoid}.report-body h2:nth-of-type(3),.report-body h2:nth-of-type(4){background:#e4f4ee;border-left:4px solid #168b6b}.report-body p{margin:5px 0}.report-body strong{color:#153f33}.bullet{display:grid;grid-template-columns:8px 1fr;gap:6px;align-items:start;margin:5px 0;padding-left:5px;break-inside:avoid}.bullet i{width:5px;height:5px;background:#289275;border-radius:50%;margin-top:8px}.bullet p{margin:0}.space{height:5px}.data-box{white-space:pre-wrap;background:#f7faf9;border:1px solid #dce8e3;border-radius:8px;padding:12px;font-size:10px;line-height:1.65;color:#52665f}table{width:100%;border-collapse:collapse;font-size:9px;table-layout:fixed}th,td{border:1px solid #dce8e3;padding:6px;vertical-align:top;overflow-wrap:anywhere}th{background:#eef7f3;text-align:left}th:first-child,td:first-child{width:12%}th:nth-child(2),td:nth-child(2){width:30%}.boundary{margin-top:20px;padding:9px 12px;background:#fffaf0;border-left:3px solid #ca8a32;color:#765421;font-size:10px;break-inside:avoid}.sign-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:28px}.sign-grid div{border-top:1px solid #8ca099;padding-top:7px;color:#60736c}.footer{margin-top:25px;border-top:1px solid #dce8e3;padding-top:8px;color:#7a8984;font-size:9px;text-align:center}@media screen{body{max-width:820px;margin:32px auto;padding:32px;box-shadow:0 8px 35px rgba(24,49,42,.12)} }@media print{.report-body h2,.bullet,.boundary,table{break-inside:avoid}.footer{position:running(footer)}}</style></head><body><header class="report-header"><div class="brand"><span class="brand-mark">安澜</span><span><strong>安澜智慧看护中台</strong><small>护理信息整理与人工复核报告</small></span></div><span class="report-code">AI辅助 · 需人工复核</span></header><h1>${escapeHtml(title)}</h1><p class="subtitle">${escapeHtml(reportType)}</p><section class="meta-grid"><div><span>报告对象</span><b>${escapeHtml(subject)}</b></div><div><span>报告周期</span><b>${escapeHtml(period)}</b></div><div><span>生成时间</span><b>${escapeHtml(generatedAt)}</b></div><div><span>生成方式</span><b>${escapeHtml(aiResultProvider || "AI护理助手")} ${aiFallback ? "· RAG兜底" : "· RAG增强"}</b></div></section><h2 class="section-title">${escapeHtml(mainHeading)}</h2><section class="report-body">${reportBody}</section><h2 class="section-title">${escapeHtml(dataHeading)}</h2><div class="data-box">${escapeHtml(dataSummary)}</div><h2 class="section-title">三、知识来源与引用依据</h2><table><thead><tr><th>编号</th><th>资料名称</th><th>位置</th><th>主题</th></tr></thead><tbody>${sourceRows}</tbody></table><div class="boundary"><strong>必要说明：</strong> 本报告用于护理信息整理与人工复核，不提供疾病诊断、用药调整或紧急处置替代；高风险情况仍应执行机构既定流程。</div><section class="sign-grid"><div>护理员复核签字：</div><div>复核时间：</div></section><footer class="footer">安澜智慧看护中台 · 本报告包含健康相关信息，请按机构制度妥善保管</footer><script>window.onload=()=>window.print()<\/script></body></html>`);
     reportWindow.document.close();
   }
 
@@ -453,7 +463,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
               <section className="care-quick-actions" aria-label="护理员常用操作">
                 <button className="urgent" onClick={() => setView("alerts")}><span>!</span><strong>处理健康事件</strong><small>{openAlerts.length}条待跟进，建议优先处理</small></button>
                 <button onClick={() => openAi("work_plan", undefined, buildInstitutionAiContext())}><span>今</span><strong>生成今日计划</strong><small>AI按风险整理当班任务</small></button>
-                <button onClick={() => openAi("quick_qa")}><span>问</span><strong>咨询AI助手</strong><small>快速询问长者健康与护理问题</small></button>
+                <button onClick={() => openAi("quick_qa")}><span>问</span><strong>咨询AI助手</strong><small>面向全体长者询问重点与资源安排</small></button>
                 <button onClick={() => openAi("personal_report", devices[0].person)}><span>报</span><strong>查看个人报告</strong><small>选择长者，在线解读并导出</small></button>
               </section>
 
@@ -626,26 +636,28 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
               <div className="ai-method-strip" aria-label="AI专业回复流程"><strong>专业回复流程</strong><span>1 事实提取</span><i>→</i><span>2 证据匹配</span><i>→</i><span>3 风险分层</span><i>→</i><span>4 护理行动</span><i>→</i><span>5 安全复核</span><small>仅展示最终结论，不展示内部分析过程</small></div>
               <div className="ai-workspace">
                 <form className="panel ai-task-panel" onSubmit={submitAi}>
-                  <input type="hidden" name="task" value={aiTask} /><input type="hidden" name="residentId" value={aiMode === "work_plan" || aiMode === "institution_report" ? "机构全体长者" : aiResident} /><input type="hidden" name="context" value={aiMode === "quick_qa" ? `${individualAiContext}\n护理员问题：${aiQuestion}` : aiMode === "personal_report" ? individualAiContext : aiMode === "institution_report" ? `${aiContext}\n报告维度：${institutionPeriod === "week" ? "周报" : "月报"}。${institutionPeriod === "month" ? "当前真实数据仅覆盖7天，必须明确标注数据周期不足，不得外推整月结论。" : "按当前完整7天数据生成本周报告。"}` : aiContext} />
+                  <input type="hidden" name="task" value={aiTask} /><input type="hidden" name="residentId" value={aiMode === "personal_report" ? aiResident : "机构全体长者"} /><input type="hidden" name="context" value={aiMode === "quick_qa" ? `${aiContext}\n护理员问题：${aiQuestion}` : aiMode === "personal_report" ? individualAiContext : aiMode === "institution_report" ? `${aiContext}\n报告维度：${institutionPeriod === "week" ? "周报" : "月报"}。${institutionPeriod === "month" ? "当前真实数据仅覆盖7天，必须明确标注数据周期不足，不得外推整月结论。" : "按当前完整7天数据生成本周报告。"}` : aiContext} />
                   <div className="panel-head"><div><span className="section-kicker">当前任务</span><h3>{aiModes.find((item) => item.key === aiMode)?.title}</h3></div><div className="model-stack"><span className="model-chip">{aiProvider} · {aiModel}</span><small>{aiResponseMethod}</small></div></div>
-                  {(aiMode === "quick_qa" || aiMode === "personal_report") && <><label className="care-field"><span>选择长者</span><select value={aiResident} onChange={(event) => { setAiResident(event.target.value); setAiContext(buildResidentAiContext(event.target.value)); setAiCareNotes(""); setAiResult(""); }}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label><label className="care-field personalized-notes"><span>补充个体护理资料（可选）</span><textarea rows={3} value={aiCareNotes} onChange={(event) => { setAiCareNotes(event.target.value); setAiResult(""); }} placeholder="可填写：护理等级、行动能力、认知沟通、饮食排泄、既往跌倒、护理禁忌等已确认信息" /><small>仅填写已确认事实；未填写的信息，AI会标记为“待人工补充”，不会自行猜测。</small></label></>}
-                  {aiMode === "quick_qa" && <><label className="care-field"><span>输入护理问题</span><textarea name="question" rows={5} required value={aiQuestion} onChange={(event) => setAiQuestion(event.target.value)} placeholder="例如：这位长者本班次最需要复核什么？" /></label><div className="question-chips"><button type="button" onClick={() => setAiQuestion("这位长者本班次最需要复核什么？")}>本班次关注</button><button type="button" onClick={() => setAiQuestion("如何理解最近的睡眠和离床数据？")}>睡眠与离床</button><button type="button" onClick={() => setAiQuestion("当前数据有哪些质量问题需要排查？")}>数据质量</button></div></>}
+                  {aiMode === "personal_report" && <><label className="care-field"><span>选择长者</span><select value={aiResident} onChange={(event) => { setAiResident(event.target.value); setAiContext(buildResidentAiContext(event.target.value)); setAiCareNotes(""); setAiResult(""); }}>{devices.map((device) => <option key={device.id} value={device.person}>{device.person} · {device.room}</option>)}</select></label><label className="care-field personalized-notes"><span>补充个体护理资料（可选）</span><textarea rows={3} value={aiCareNotes} onChange={(event) => { setAiCareNotes(event.target.value); setAiResult(""); }} placeholder="可填写：护理等级、行动能力、认知沟通、饮食排泄、既往跌倒、护理禁忌等已确认信息" /><small>仅填写已确认事实；未填写的信息，AI会标记为“待人工补充”，不会自行猜测。</small></label></>}
+                  {aiMode === "quick_qa" && <><div className="institution-input qa-scope"><strong>当前问答范围：机构全体长者</strong><div className="institution-stats"><span><b>10</b>位长者</span><span><b>{datasetTotals.rows.toLocaleString()}</b>条记录</span><span><b>7</b>天数据</span><span><b>{datasetTotals.businessEvents}</b>条事件</span></div><p>回答会列出涉及的长者、数据依据、当班动作和护理资源安排；无需先选择个人。</p></div><label className="care-field"><span>输入护理问题</span><textarea name="question" rows={5} required value={aiQuestion} onChange={(event) => setAiQuestion(event.target.value)} placeholder="例如：全院哪些长者需要优先关注，护理资源怎么安排？" /></label><div className="question-chips"><button type="button" onClick={() => setAiQuestion("全院哪些长者需要优先关注，本班次先做什么？")}>重点对象</button><button type="button" onClick={() => setAiQuestion("全院夜间睡眠、体动和离床风险如何安排复核？")}>夜间风险</button><button type="button" onClick={() => setAiQuestion("请根据当前事件给出护理资源分配和交班建议。")}>资源安排</button></div></>}
                   {aiMode === "personal_report" && <div className="report-preview"><span className="report-person">{aiResident.slice(-2)}</span><div><strong>{aiResident} · {devices.find((item) => item.person === aiResident)?.room}</strong><p>将该对象的当前记录、机构背景差异、夜间数据、事件与数据质量分开分析。</p></div><ul><li>最近心率 {devices.find((item) => item.person === aiResident)?.heart} 次/分</li><li>最近呼吸 {devices.find((item) => item.person === aiResident)?.breath} 次/分</li><li>完整率 {devices.find((item) => item.person === aiResident)?.quality}%</li></ul><p className="personalization-note">建议将逐条关联该长者的数据依据；护理资料缺失项会明确列为待人工补充。</p></div>}
                   {aiMode === "work_plan" && <div className="work-plan-input"><strong>今日工作依据</strong>{baselineAlerts.map((alert) => <div key={alert.id}><span className={`severity severity-${alert.level}`}>{alert.level}</span><span><b>{alert.person}</b><small>{alert.title} · {alert.detail}</small></span></div>)}<p>AI将按高、中、常规优先级生成对象、原因、动作、完成标准和交班事项。</p></div>}
-                  {aiMode === "institution_report" && <div className="institution-input"><strong>选择报告周期</strong><div className="period-switch" role="group" aria-label="机构健康报告周期"><button type="button" className={institutionPeriod === "week" ? "active" : ""} onClick={() => { setInstitutionPeriod("week"); setAiResult(""); }}>本周报告</button><button type="button" className={institutionPeriod === "month" ? "active" : ""} onClick={() => { setInstitutionPeriod("month"); setAiResult(""); }}>本月报告</button></div><div className="institution-stats"><span><b>10</b>位长者</span><span><b>{datasetTotals.rows.toLocaleString()}</b>条记录</span><span><b>7</b>天真实数据</span><span><b>{datasetTotals.businessEvents}</b>条事件</span></div><p>{institutionPeriod === "month" ? "当前数据仅覆盖7天；月报会明确标注覆盖不足，不会把7天数据外推成整月结论。" : "自动汇总本周群体趋势、健康事件、数据质量和重点关注对象。"}</p></div>}
+                  {aiMode === "institution_report" && <div className="institution-input"><strong>选择报告周期</strong><div className="period-switch" role="group" aria-label="机构健康报告周期"><button type="button" className={institutionPeriod === "week" ? "active" : ""} onClick={() => { setInstitutionPeriod("week"); setAiResult(""); }}>本周报告</button><button type="button" className={institutionPeriod === "month" ? "active" : ""} onClick={() => { setInstitutionPeriod("month"); setAiResult(""); }}>本月报告</button></div><div className="institution-stats"><span><b>10</b>位长者</span><span><b>{datasetTotals.rows.toLocaleString()}</b>条记录</span><span><b>7</b>天真实数据</span><span><b>{datasetTotals.businessEvents}</b>条事件</span></div><p>{institutionPeriod === "month" ? "当前数据仅覆盖7天；月报会明确标注覆盖不足，不会把7天数据外推成整月结论。" : "报告优先展示重点对象、护理资源建议和当班执行清单；质量与局限仅保留必要说明。"}</p></div>}
                   <div className="ai-bound-access"><span className="bound-icon"><Dot tone={aiSessionReady ? "green" : "amber"} /></span><span><strong>{aiSessionReady ? "AI与护理知识库已就绪" : "正在建立AI会话"}</strong><small>模型密钥仅在服务端使用；输出必须由护理人员复核。</small></span></div>
                   <button className="primary-action care-generate" disabled={aiSubmitting || !aiConfigured || !aiSessionReady || (aiMode === "quick_qa" && !aiQuestion.trim())}>{aiSubmitting ? (aiElapsed < 8 ? "正在检索护理知识…" : aiElapsed < 30 ? "AI正在生成…" : "正在完成安全整理…") : !aiSessionReady ? "正在连接AI服务…" : aiMode === "quick_qa" ? "发送问题" : aiMode === "personal_report" ? "生成并解读个人报告" : aiMode === "work_plan" ? "生成今日护理计划" : "生成并解读机构报告"}</button>
                 </form>
                 <article className="panel ai-result ai-care-result">
                   <div className="panel-head"><div><span className="section-kicker">在线结果</span><h3>{aiMode === "quick_qa" ? "AI问答对话" : aiMode === "personal_report" ? "个人健康报告" : aiMode === "work_plan" ? "今日护理计划" : "机构健康报告"}</h3></div>{aiResult && aiMode !== "quick_qa" && <button className="report-export" onClick={exportAiReport}>{aiMode === "work_plan" ? "导出护理建议PDF" : "导出详细PDF"}</button>}</div>
-                  {aiResult && aiMode !== "quick_qa" && <p className="pdf-export-hint">导出内容包含数据摘要、知识来源、护理边界和人工复核签字区；在打印窗口选择“另存为PDF”。</p>}
+                  {aiResult && aiMode !== "quick_qa" && <p className="pdf-export-hint">PDF优先展示重点对象、护理资源安排和当班任务；数据说明仅保留必要摘要，并附人工复核签字区。</p>}
                   {aiMode === "quick_qa" ? <div className="chat-dialog">{aiChatMessages.map((message, index) => <div className={`chat-message ${message.role}`} key={`${message.role}-${index}`}><span>{message.role === "assistant" ? "AI" : "护"}</span>{message.role === "assistant" ? <CareAdviceView content={message.text} compact /> : <p>{message.text}</p>}</div>)}{aiSubmitting && <div className="chat-typing"><i /><i /><i /><span>AI正在整理回答，已等待 {aiElapsed} 秒</span></div>}</div> : aiSubmitting ? <div className="ai-progress" role="status"><span className="ai-progress-orb">AI</span><strong>{aiElapsed < 8 ? "正在提取事实并匹配护理证据" : aiElapsed < 30 ? "正在分层生成专业护理结果" : "正在完成安全复核与格式整理"}</strong><p>已等待 {aiElapsed} 秒，数据与当前选择都会保留。</p><div><i style={{ width: `${Math.min(92, 12 + aiElapsed * 2)}%` }} /></div><small>事实 → 证据 → 风险 → 行动 → 安全复核</small></div> : aiResult ? <>{aiResultProvider && <div className={`ai-result-meta ${aiFallback ? "fallback" : "ready"}`}><Dot tone={aiFallback ? "amber" : "green"} /><span><strong>{aiFallback ? "已启用本地RAG兜底" : "专业分层结果已生成"}</strong><small>{aiFallback ? "当前结果可先用于人工复核，也可重新生成。" : `${aiResultProvider} · ${aiResponseMethod}`}</small></span></div>}<CareAdviceView content={aiResult} /></> : <div className="ai-empty"><span>AI</span><strong>准备生成</strong><p>左侧已自动准备所需健康数据，点击生成即可，无需填写复杂参数。</p></div>}
+                  {aiLastElapsedMs !== null && <div className="answer-metrics"><span><strong>{(aiLastElapsedMs / 1000).toFixed(1)} 秒</strong>本次回答总时长</span><span><strong>{aiFallback ? "兜底成功" : "模型成功"}</strong>本次生成状态</span><small>总时长包含知识检索、模型生成和安全复核。</small></div>}
                   {aiMode !== "quick_qa" && aiSources.length > 0 && <div className="ai-source-list"><strong>本次检索来源</strong>{aiSources.map((source) => <div key={`${source.ref}-${source.source}-${source.locator}`}><b>[{source.ref}]</b><span>{source.source}<small>{source.locator} · {source.title}</small></span></div>)}</div>}
                   <div className="ai-boundary"><strong>护理使用边界</strong><p>AI用于信息整理、报告解读和工作计划辅助，不提供疾病诊断、用药调整或紧急处置替代。</p></div>
                 </article>
               </div>
+              <div className="benchmark-panel"><div><span className="section-kicker">可复现测试基准</span><h3>{aiBenchmark.name}</h3><p>{aiBenchmark.definition}</p></div><div className="benchmark-metrics"><span><strong>{aiBenchmark.passed}/{aiBenchmark.total}</strong>固定问题通过</span><span className="success-rate"><strong>{aiBenchmark.rate}%</strong>问答成功率</span><span><strong>{aiBenchmark.p50Ms.toFixed(2)} ms</strong>RAG P50耗时</span><span><strong>{aiBenchmark.p95Ms.toFixed(2)} ms</strong>RAG P95耗时</span></div><small>说明：成功率是本地知识检索基准，不等同于生产环境模型准确率；每次真实回答的端到端时长显示在结果下方。</small></div>
               <div className="rag-summary"><span><strong>{ragStats.sources}</strong> 个知识来源</span><span><strong>{ragStats.chunks}</strong> 个检索片段</span><span><strong>{ragStats.characters.toLocaleString()}</strong> 字护理知识</span><span><strong>{ragValidation.passed}/{ragValidation.total}</strong> 场景检索通过</span></div>
-              <div className="validation-grid phase-validation"><Validation title="RAG检索实测" text={`跌倒、睡眠、生命体征、告警、评估共5类场景，当前命中率 ${ragValidation.rate}%。`} status={ragValidation.rate === 100 ? "通过" : "等待"} /><Validation title="模型接口适配" text="服务端同时支持Anthropic Messages与OpenAI Chat Completions，浏览器不接触模型密钥。" status="通过" /><Validation title="真实生成联调" text={aiEnvironment === "test" ? "测试模型已接通，输出必须由护理人员人工复核；正式上线前更换凭证。" : "等待正式模型服务配置。"} status={aiConfigured ? "通过" : "等待"} /></div>
+              <div className="validation-grid phase-validation"><Validation title="问答基准" text={`10类固定问题按“检索到证据且命中预期主题”判定，当前成功率 ${aiBenchmark.rate}%。`} status={aiBenchmark.rate >= 90 ? "通过" : "等待"} /><Validation title="回答耗时" text="页面记录每次真实问答的端到端总时长；基准同时提供本地RAG的P50与P95耗时。" status="通过" /><Validation title="真实生成联调" text={aiEnvironment === "test" ? "测试模型已接通，输出必须由护理人员人工复核；正式上线前更换凭证。" : "等待正式模型服务配置。"} status={aiConfigured ? "通过" : "等待"} /></div>
             </section>
           )}
 

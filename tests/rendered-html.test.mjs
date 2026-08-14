@@ -79,7 +79,7 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /UNSUPPORTED_GROUP_STATUS/);
   assert.match(aiApi, /UNSUPPORTED_PATHOLOGY/);
   assert.match(aiApi, /本地RAG安全兜底/);
-  assert.match(aiApi, /care-personalized-v4/);
+  assert.match(aiApi, /care-institution-qa-v5/);
   assert.match(aiApi, /personalizationRules/);
   assert.match(aiApi, /每条护理建议必须写出当前长者名称/);
   assert.match(aiApi, /机构均值只能描述/);
@@ -102,11 +102,14 @@ test("contains the complete care platform product shell", async () => {
   assert.match(aiApi, /模型初稿包含缺少数据依据的健康判断/);
   assert.match(aiApi, /完成与交班标准/);
   assert.match(aiValidationApi, /evaluateRag/);
+  assert.match(aiValidationApi, /evaluateAiBenchmark/);
   assert.match(aiEvaluation, /跌倒与离床/);
   assert.match(aiEvaluation, /睡眠与夜间体动/);
   assert.match(aiEvaluation, /能力评估/);
   assert.match(dashboard, /赛题2 · 四项AI能力/);
-  assert.match(dashboard, /RAG检索实测/);
+  assert.match(dashboard, /全体长者护理问答/);
+  assert.match(dashboard, /问答成功率/);
+  assert.match(dashboard, /护理资源建议与执行安排/);
   assert.match(dashboard, /测试环境 · 已内置服务端模型凭证/);
   assert.match(dashboard, /AI与护理知识库已就绪/);
   assert.match(dashboard, /care-analysis\?session=site-v1/);
@@ -137,7 +140,7 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /AI生成今日护理计划/);
   assert.match(dashboard, /AI解读7天数据/);
   assert.match(dashboard, /AI复核此事件/);
-  assert.match(dashboard, /AI护理问答/);
+  assert.match(dashboard, /全体长者护理问答/);
   assert.match(dashboard, /个人健康报告/);
   assert.match(dashboard, /今日护理计划/);
   assert.match(dashboard, /机构健康报告/);
@@ -145,7 +148,7 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /导出详细PDF/);
   assert.match(dashboard, /知识来源与引用依据/);
   assert.match(dashboard, /护理员复核签字/);
-  assert.match(dashboard, /另存为PDF/);
+  assert.match(dashboard, /PDF优先展示重点对象、护理资源安排和当班任务/);
   assert.match(dashboard, /问护理助手/);
   assert.match(dashboard, /本周报告/);
   assert.match(dashboard, /本月报告/);
