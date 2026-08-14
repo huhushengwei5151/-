@@ -14,6 +14,30 @@ export type Device = {
   sleepMinutes: number;
 };
 
+export type DailyBaseline = {
+  date: string;
+  vitalRecords: number;
+  heartAvg: number;
+  breathAvg: number;
+  sbpAvg: number;
+  dbpAvg: number;
+  movementEvents: number;
+  inBedRatio: number;
+  sleepSegments: number;
+  events: number;
+};
+
+export type DatasetTotals = typeof datasetTotals;
+
+export type BaselineAlert = {
+  id: number;
+  level: string;
+  title: string;
+  person: string;
+  time: string;
+  detail: string;
+};
+
 export const devices: Device[] = [
   { id: "CAA2411••587", person: "长者 01", room: "A1 · 101床", heart: 65, breath: 16, bed: "离床", status: "在线", quality: 75, records: 7542, lastSeen: "08-02 18:07", sleepStart: "22:55", sleepEnd: "04:20", sleepMinutes: 325 },
   { id: "CAA2411••690", person: "长者 02", room: "A1 · 102床", heart: 63, breath: 15, bed: "离床", status: "在线", quality: 55, records: 5577, lastSeen: "08-02 16:40", sleepStart: "20:51", sleepEnd: "03:32", sleepMinutes: 402 },

@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { baselineAlerts, dailyBaseline, datasetTotals, devices, type Device } from "./baseline";
+import {
+  baselineAlerts as baselineAlertsSeed,
+  dailyBaseline as dailyBaselineSeed,
+  datasetTotals as datasetTotalsSeed,
+  devices as baselineDevices,
+  type BaselineAlert,
+  type DailyBaseline,
+  type DatasetTotals,
+  type Device,
+} from "./baseline";
 
 type View = "overview" | "insights" | "devices" | "onboarding" | "alerts" | "ai" | "ingest" | "adapters" | "control" | "replay";
 type SavedResident = { resident_id: string; display_name: string; room_name: string; bed_name: string; care_level: string };
@@ -109,8 +118,9 @@ function CareAdviceView({ content, compact = false }: { content: string; compact
   </div>;
 }
 
-function buildResidentAiContext(person: string) {
+function composeResidentAiContext(person: string, devices: Device[], baselineAlerts: BaselineAlert[], dailyBaseline: DailyBaseline[]) {
   const device = devices.find((item) => item.person === person) ?? devices[0];
+  if (!device) return "当前尚无已绑定长者数据，请先完成长者建档和设备绑定。";
   const alerts = baselineAlerts.filter((item) => item.person === device.person);
   const institutionHeart = dailyBaseline.reduce((sum, item) => sum + item.heartAvg, 0) / dailyBaseline.length;
   const institutionBreath = dailyBaseline.reduce((sum, item) => sum + item.breathAvg, 0) / dailyBaseline.length;
@@ -130,9 +140,9 @@ function buildResidentAiContext(person: string) {
   ].join("\n");
 }
 
-function buildInstitutionAiContext() {
+function composeInstitutionAiContext(devices: Device[], baselineAlerts: BaselineAlert[], dailyBaseline: DailyBaseline[], datasetTotals: DatasetTotals & { liveEvents?: number }) {
   return [
-    `分析范围：10位脱敏长者、10台雷达设备，数据周期2026-07-26至2026-08-02；这是现有样本范围，不是系统接入上限。`,
+    `分析范围：${devices.length}位已绑定长者/设备；历史基线周期2026-07-26至2026-08-02，并叠加${datasetTotals.liveEvents ?? 0}条实时接入事件；这是当前数据范围，不是系统接入上限。`,
     `数据总量：${datasetTotals.rows.toLocaleString()}条；生命体征${datasetTotals.vitalRecords.toLocaleString()}、血压${datasetTotals.bloodPressureRecords.toLocaleString()}、在离床${datasetTotals.bedStateRecords.toLocaleString()}、体动${datasetTotals.movementRecords.toLocaleString()}、睡眠分段${datasetTotals.sleepSegments.toLocaleString()}、业务事件${datasetTotals.businessEvents}条。`,
     `重点事件：${baselineAlerts.map((item) => `${item.person}｜${item.title}｜${item.detail}`).join("；")}`,
     `每日概览：${dailyBaseline.map((item) => `${item.date} 心率${item.heartAvg}/呼吸${item.breathAvg}/在床率${item.inBedRatio}%/事件${item.events}`).join("；")}`,
@@ -146,6 +156,13 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [view, setView] = useState<View>(portal === "care" ? "overview" : "ingest");
   const [query, setQuery] = useState("");
   const [acknowledged, setAcknowledged] = useState<number[]>([]);
+  const [devices, setDevices] = useState<Device[]>(baselineDevices);
+  const [baselineAlerts, setBaselineAlerts] = useState<BaselineAlert[]>(baselineAlertsSeed);
+  const [dailyBaseline, setDailyBaseline] = useState<DailyBaseline[]>(dailyBaselineSeed);
+  const [datasetTotals, setDatasetTotals] = useState<DatasetTotals & { liveEvents?: number }>({ ...datasetTotalsSeed, liveEvents: 0 });
+  const [liveData, setLiveData] = useState({ connected: false, latestEventTime: "等待实时数据", historicalRows: datasetTotalsSeed.rows, realtimeRows: 0 });
+  function buildResidentAiContext(person: string) { return composeResidentAiContext(person, devices, baselineAlerts, dailyBaseline); }
+  function buildInstitutionAiContext() { return composeInstitutionAiContext(devices, baselineAlerts, dailyBaseline, datasetTotals); }
   const [replay, setReplay] = useState(0);
   const [replaying, setReplaying] = useState(false);
   const [savedResidents, setSavedResidents] = useState<SavedResident[]>([]);
@@ -174,8 +191,8 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [aiLastElapsedMs, setAiLastElapsedMs] = useState<number | null>(null);
   const [aiFallback, setAiFallback] = useState(false);
   const [aiResultProvider, setAiResultProvider] = useState("");
-  const [aiResident, setAiResident] = useState(devices[2]?.person ?? devices[0].person);
-  const [aiContext, setAiContext] = useState(buildResidentAiContext(devices[2]?.person ?? devices[0].person));
+  const [aiResident, setAiResident] = useState(baselineDevices[2]?.person ?? baselineDevices[0].person);
+  const [aiContext, setAiContext] = useState(composeResidentAiContext(baselineDevices[2]?.person ?? baselineDevices[0].person, baselineDevices, baselineAlertsSeed, dailyBaselineSeed));
   const [aiSources, setAiSources] = useState<Array<{ ref: string; source: string; locator: string; title: string }>>([]);
   const [ragStats, setRagStats] = useState({ chunks: 0, sources: 0, characters: 0 });
   const [ragValidation, setRagValidation] = useState({ passed: 0, total: 5, rate: 0 });
@@ -185,6 +202,27 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
   const [recentCommands, setRecentCommands] = useState<Array<{ command_id: string; device_id: string; command_type: string; status: string; attempts: number; max_attempts: number; last_failure_reason: string | null }>>([]);
   const [deviceProfiles, setDeviceProfiles] = useState<Array<{ device_id: string; device_name: string; firmware_version: string; protocol_name: string; protocol_version: string; capabilities_json: string }>>([]);
   const [integrationStatus, setIntegrationStatus] = useState<IntegrationStatus>({ configured: false, accepted: 0, failed: 0, httpsPort: 443 });
+
+  useEffect(() => {
+    let active = true;
+    async function refreshCareData() {
+      try {
+        const response = await fetch("/api/v1/care/dashboard", { cache: "no-store" });
+        const result = await response.json();
+        if (!active || result.code !== 0 || !result.data) return;
+        setDevices(result.data.devices ?? baselineDevices);
+        setBaselineAlerts(result.data.alerts ?? baselineAlertsSeed);
+        setDailyBaseline(result.data.dailyBaseline ?? dailyBaselineSeed);
+        setDatasetTotals(result.data.datasetTotals ?? datasetTotalsSeed);
+        setLiveData(result.data.live ?? { connected: false, latestEventTime: "等待实时数据", historicalRows: datasetTotalsSeed.rows, realtimeRows: 0 });
+      } catch {
+        if (active) setLiveData((current) => ({ ...current, connected: false }));
+      }
+    }
+    void refreshCareData();
+    const timer = window.setInterval(refreshCareData, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     if (!replaying) return;
@@ -431,7 +469,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     const term = query.trim().toLowerCase();
     if (!term) return devices;
     return devices.filter((device) => `${device.id}${device.person}${device.room}`.toLowerCase().includes(term));
-  }, [query]);
+  }, [query, devices]);
 
   const openAlerts = baselineAlerts.filter((item) => !acknowledged.includes(item.id));
   const individualAiContext = `${aiContext}\n【护理员人工补充的个体资料】${aiCareNotes.trim() || "本次未补充；模型必须保持未知，不得推测病史、用药、行动能力、认知沟通、饮食排泄、既往跌倒或护理禁忌。"}`;
@@ -454,8 +492,8 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
           ))}
         </nav>
         <div className="sidebar-foot">
-          <div className="system-health"><Dot /><span>已加载真实数据基线</span></div>
-          <small>{portal === "care" ? "数据基线 · 2026-07-26—08-02" : "设备写入与控制受密钥保护"}</small>
+          <div className="system-health"><Dot tone={liveData.connected ? "green" : "blue"} /><span>{liveData.connected ? "实时设备数据已接入" : "已加载真实数据基线"}</span></div>
+          <small>{portal === "care" ? `历史342,793条 · 实时${liveData.realtimeRows.toLocaleString()}条` : "设备写入与控制受密钥保护"}</small>
         </div>
       </aside>
 
@@ -467,8 +505,8 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
           </div>
           <div className="top-actions">
             <a className="portal-switch" href={portal === "care" ? "/engineering" : "/"}>{portal === "care" ? "进入系统工程端" : "返回护理工作端"}</a>
-            <span className="timestamp"><Dot />基线截至 2026-08-02 18:07</span>
-            <span className="baseline-chip">脱敏真实数据</span>
+            <span className="timestamp"><Dot />{liveData.connected ? `实时更新 ${liveData.latestEventTime}` : "基线截至 2026-08-02 18:07"}</span>
+            <span className="baseline-chip">历史基线 + 实时增量</span>
             <button className="avatar" aria-label="当前用户：值班护理员">护</button>
           </div>
         </header>

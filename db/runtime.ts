@@ -1,5 +1,18 @@
 import { env } from "cloudflare:workers";
 
+const historicalResidents = [
+  ["BASE-01", "长者 01", "A1", "101床", "CAA241100587"],
+  ["BASE-02", "长者 02", "A1", "102床", "CAA241100690"],
+  ["BASE-03", "长者 03", "A1", "103床", "CAA241100708"],
+  ["BASE-04", "长者 04", "A2", "101床", "CAA241100716"],
+  ["BASE-05", "长者 05", "A2", "102床", "CAA241100756"],
+  ["BASE-06", "长者 06", "A2", "103床", "CAA241100774"],
+  ["BASE-07", "长者 07", "B3", "101床", "CAA241100810"],
+  ["BASE-08", "长者 08", "B3", "102床", "CAA241100851"],
+  ["BASE-09", "长者 09", "B3", "103床", "CAA241100882"],
+  ["BASE-10", "长者 10", "B4", "101床", "CAA241100914"],
+] as const;
+
 export async function ensureOperationalSchema() {
   const db = env.DB;
   await db.batch([
@@ -78,5 +91,16 @@ export async function ensureOperationalSchema() {
     )`),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_alerts_status_time ON alerts(status, event_time)"),
   ]);
+  await db.batch(historicalResidents.flatMap(([residentId, displayName, roomName, bedName, deviceId]) => [
+    db.prepare(`INSERT OR IGNORE INTO residents(resident_id, display_name, room_name, bed_name, care_level, notes)
+      VALUES(?, ?, ?, ?, '常规护理', '来源：2026-07-26至2026-08-02脱敏历史数据基线')`)
+      .bind(residentId, displayName, roomName, bedName),
+    db.prepare(`INSERT OR IGNORE INTO devices(device_id, device_name, product_key, status, person_id, room_name)
+      VALUES(?, ?, 'life_radar', 0, ?, ?)`)
+      .bind(deviceId, `雷达-${deviceId.slice(-3)}`, residentId, `${roomName} · ${bedName}`),
+    db.prepare(`INSERT OR IGNORE INTO device_profiles(device_id, firmware_version, protocol_name, protocol_version, capabilities_json)
+      VALUES(?, 'unknown', 'radar_http', 'pdf-v0.5', ?)`)
+      .bind(deviceId, JSON.stringify(["status", "vital", "fall", "activity", "outbed", "movement", "sleep"])),
+  ]));
   return db;
 }
