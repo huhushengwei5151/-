@@ -6,7 +6,7 @@ from __future__ import annotations
 import csv
 import json
 import re
-import sys
+import argparse
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -76,8 +76,23 @@ def compact_stat(total, count, minimum, maximum):
 
 
 def main():
-    source = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "Downloads/中关村学院课题文档/data_sanitized.sql"
-    destination = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parents[1] / "app/health-baseline.generated.json"
+    parser = argparse.ArgumentParser(
+        description="从脱敏 MySQL 导出文件生成可提交到仓库的健康统计基线。"
+    )
+    parser.add_argument("source", type=Path, help="脱敏 data_sanitized.sql 的路径（原始文件不会被复制）")
+    parser.add_argument(
+        "destination",
+        nargs="?",
+        type=Path,
+        default=Path(__file__).parents[1] / "app/health-baseline.generated.json",
+        help="生成 JSON 的路径，默认 app/health-baseline.generated.json",
+    )
+    args = parser.parse_args()
+    source = args.source.expanduser().resolve()
+    destination = args.destination.expanduser().resolve()
+    if not source.is_file():
+        parser.error(f"找不到数据文件：{source}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
     profiles = defaultdict(lambda: {
         "vital": {"heartTotal": 0, "heartCount": 0, "heartMin": None, "heartMax": None, "breathTotal": 0, "breathCount": 0, "breathMin": None, "breathMax": None},
         "bloodPressure": {"sbpTotal": 0, "dbpTotal": 0, "count": 0, "sbpMin": None, "sbpMax": None, "dbpMin": None, "dbpMax": None},

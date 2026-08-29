@@ -18,7 +18,7 @@
 
 正式的 `/api/v1/telemetry` HMAC 信封接口继续保留。兼容入口用于当前数据中心扁平协议，两者在内部汇合为标准事件。
 
-数据方提出的 `https://racobit.pianobuddy.site/api/v1/integration/events` 当前属于另一套服务并返回 401，尚未绑定到本平台。若必须使用该域名，需要域名持有方将其反向代理到上述当前可达地址，或完成自定义域名的 DNS/证书绑定。
+数据方提出的 `https://racobit.pianobuddy.site/api/v1/integration/events` 是外部转发域名，不由本仓库控制。仓库文档不固化某次连通性测试结论：正式联调时应分别验证 DNS/TLS、无鉴权响应、带正确密钥的合法 POST、重复 POST 和错误报文，并由域名持有方确认它最终转发到本平台入口。若数据方直接向安澜平台推送，应使用上方当前平台地址和 HTTPS 443。
 
 ## Kafka 网关
 

@@ -11,7 +11,7 @@ import {
   type DatasetTotals,
   type Device,
 } from "./baseline";
-import healthBaseline from "./health-baseline.generated.json";
+import healthBaseline, { historicalProfileFor } from "../lib/health-baseline";
 
 type View = "overview" | "insights" | "devices" | "onboarding" | "alerts" | "ai" | "ingest" | "adapters" | "control" | "replay";
 type SavedResident = { resident_id: string; display_name: string; room_name: string; bed_name: string; care_level: string };
@@ -20,14 +20,6 @@ type IntegrationStatus = { configured: boolean; accepted: number; failed: number
 type AiMode = "quick_qa" | "personal_report" | "work_plan" | "institution_report";
 type AiQaScope = "all" | "person";
 type ChatMessage = { role: "assistant" | "user"; text: string };
-type HistoricalProfile = (typeof healthBaseline.devices)[keyof typeof healthBaseline.devices];
-
-function historicalProfileFor(device: Device) {
-  const suffix = device.id.slice(-3);
-  const key = Object.keys(healthBaseline.devices).find((item) => item.endsWith(suffix)) as keyof typeof healthBaseline.devices | undefined;
-  return key ? healthBaseline.devices[key] as HistoricalProfile : null;
-}
-
 const aiModes: Array<{ key: AiMode; title: string; subtitle: string; badge: string }> = [
   { key: "quick_qa", title: "AI护理问答", subtitle: "可询问全体长者或单个长者", badge: "问答范围可选" },
   { key: "personal_report", title: "个人健康报告", subtitle: "在线解读一位长者并导出PDF", badge: "已有功能优化" },
@@ -302,7 +294,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
     setSubmitting(true);
     setFormMessage("");
     const form = new FormData(formElement);
-    const response = await fetch("/api/residents", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+    const response = await fetch("/api/residents", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": String(form.get("adminKey") ?? "") }, body: JSON.stringify({
       displayName: form.get("displayName"), sex: form.get("sex"), birthYear: Number(form.get("birthYear")) || undefined,
       roomName: form.get("roomName"), bedName: form.get("bedName"), careLevel: form.get("careLevel"),
       emergencyContact: form.get("emergencyContact"), notes: form.get("notes"),
@@ -601,6 +593,7 @@ export default function Dashboard({ portal = "care" }: { portal?: "care" | "engi
                 <form className="panel onboarding-form" onSubmit={submitResident}>
                   <div className="panel-head"><div><span className="section-kicker">必填项已标注</span><h3>基本与护理资料</h3></div></div>
                   <div className="form-grid">
+                    <label className="form-wide"><span>管理员接入码 *</span><input name="adminKey" type="password" required autoComplete="off" placeholder="用于保护长者档案写入" /></label>
                     <label><span>长者姓名 *</span><input name="displayName" required placeholder="例如：张阿姨" /></label>
                     <label><span>性别</span><select name="sex" defaultValue=""><option value="">暂不填写</option><option>女</option><option>男</option></select></label>
                     <label><span>出生年份</span><input name="birthYear" type="number" min="1900" max="2026" placeholder="例如：1948" /></label>

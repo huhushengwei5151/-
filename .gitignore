@@ -28,9 +28,11 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files (templates are safe to commit)
 .env*
 .dev.vars*
+!.env.example
+!.dev.vars.example
 
 # vercel
 .vercel
@@ -41,3 +43,15 @@ next-env.d.ts
 /.wrangler/
 /outputs/
 /work/
+
+# local databases and raw source datasets
+*.sqlite
+*.sqlite3
+*.db
+/data/
+/data_sanitized.sql
+/raw-data/
+
+# local reports and temporary exports
+/reports/
+*.tsbuildinfo

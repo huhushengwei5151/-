@@ -39,6 +39,8 @@ test("contains the complete care platform product shell", async () => {
   assert.match(dashboard, /建立长者档案/);
   assert.match(dashboard, /同步并绑定/);
   assert.match(residentsApi, /INSERT INTO residents/);
+  assert.match(residentsApi, /DEVICE_ADMIN_KEY/);
+  assert.match(residentsApi, /x-admin-key/i);
   assert.match(devicesApi, /INSERT INTO devices/);
   assert.match(dashboard, /POST \/api\/v1\/telemetry/);
   assert.match(dashboard, /HMAC-SHA256/);

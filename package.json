@@ -1,7 +1,8 @@
 {
-  "name": "site-creator-vinext-starter",
+  "name": "anlan-care-platform",
   "version": "0.1.0",
   "private": true,
+  "description": "面向养老护理员与系统工程人员的健康数据接入、护理工作台和 RAG 增强 AI 辅助平台",
   "engines": {
     "node": ">=22.13.0"
   },
@@ -11,7 +12,9 @@
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
     "test": "npm run build && node --test tests/rendered-html.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
-    "db:generate": "drizzle-kit generate"
+    "verify": "npm run lint && npm test",
+    "db:generate": "drizzle-kit generate",
+    "data:baseline": "python3 scripts/build-health-baseline.py"
   },
   "dependencies": {
     "drizzle-orm": "0.45.2",

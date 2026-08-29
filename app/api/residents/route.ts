@@ -1,4 +1,5 @@
 import { ensureOperationalSchema } from "../../../db/runtime";
+import { env } from "cloudflare:workers";
 
 type ResidentInput = {
   displayName?: string;
@@ -23,6 +24,10 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const runtime = env as unknown as Record<string, string | undefined>;
+    if (!runtime.DEVICE_ADMIN_KEY || request.headers.get("x-admin-key") !== runtime.DEVICE_ADMIN_KEY) {
+      return Response.json({ code: 1001, msg: "管理员接入码无效", data: null }, { status: 401 });
+    }
     const db = await ensureOperationalSchema();
     const input = await request.json() as ResidentInput;
     if (!input.displayName?.trim() || !input.roomName?.trim() || !input.bedName?.trim()) {
